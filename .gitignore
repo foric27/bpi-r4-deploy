@@ -1,19 +1,32 @@
-# macOS
-.DS_Store
+# Сборочные деревья и результаты сборки: клонируются/создаются локально
+# (build.sh: ./openwrt, ./mtk-openwrt-feeds), в репозиторий не входят.
+# Кэш ccache держим вне репозитория (CCACHE_DIR), поэтому правил для него нет.
+/openwrt/
+/mtk-openwrt-feeds/
+/artifacts/
+/logs/
 
-# Editor backups / temp
+# Рабочие документы ИИ-агентов: остаются локально, в публичный репозиторий не входят
+/AGENTS.md
+/PACKAGES.md
+/LINKS.md
+
+# Рабочие каталоги ИИ-инструментов и агентов
+/.agent/
+/.agent-teams/
+.claude/
+.cursor/
+.aider*
+.codex/
+.gemini/
+.continue/
+.windsurf/
+
+# Мусор ОС и редакторов, файлы резервных копий и логов
+.DS_Store
 *~
 *.swp
-
-# wifimgr session/planning docs — not needed for builds
-common/packages/luci-app-wifimgr/CLAUDE.md
-common/packages/luci-app-wifimgr/CONTEXT.md
-common/packages/luci-app-wifimgr/NEXT_SESSION.md
-common/packages/luci-app-wifimgr/SESSION_REPORT.md
-common/packages/luci-app-wifimgr/TEST_RESULTS.md
-common/packages/luci-app-wifimgr/TEST_SPEC.md
-common/packages/luci-app-wifimgr/UI_BRIEF.md
-common/packages/luci-app-wifimgr/wifimgr-capability-analysis.md
-common/packages/luci-app-wifimgr/docs/forum_reply_cookiemonster_post6.md
-common/packages/luci-app-wifimgr/docs/mtk_dev_message.md
-common/packages/luci-app-wifimgr/docs/test-results-*.md
+*.bak
+*.orig
+*.rej
+*.log

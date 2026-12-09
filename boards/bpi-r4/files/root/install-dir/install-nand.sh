@@ -1,14 +1,13 @@
 #!/bin/sh
-# install-nand.sh - Install the lean NAND installer image to NAND (spi0.0)
-# Run from SD card (or eMMC). Writes the small NAND system that is then used
-# to install eMMC/NVMe (eMMC shares its controller with SD, so eMMC/NVMe can
-# only be installed from NAND).
+# install-nand.sh - установка NAND-образа установщика в NAND (spi0.0).
+# Запускать с SD-карты (или eMMC). Записывает небольшую систему в NAND,
+# из которой затем ставятся eMMC/NVMe (eMMC делит контроллер с SD, поэтому
+# eMMC/NVMe можно ставить только из NAND).
 
-GH_USER="woziwrt"
+GH_USER="foric27"
 GH_REPO="bpi-r4-deploy"
 RED='\033[0;31m'
 GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
 NC='\033[0m'
 
 printf "\n"
@@ -17,29 +16,19 @@ printf "  BPI-R4 NAND Installer\n"
 printf "=================================================\n"
 printf "\n"
 
-# || 0. Board and RAM variant selection ||||||||||||||||||||||||||||||||||||||||
-# The NAND image is a lean installer (no docker/UniFi). It differs by RAM
-# (DRAM training in BL2) and by board: the PoE (2.5GE) board needs its own
-# DTS and its own U-Boot, so it gets the PoE NAND image. The board is taken
-# from the running system, which the user booted from the matching SD image.
+# || 0. Выбор варианта платы и объёма RAM ||||||||||||||||||||||||||||||||||||||||
+# NAND-образ — установщик: в нём только необходимое для установки, поэтому
+# он компактный. Варианты отличаются объёмом RAM (тренировка DRAM в BL2).
 
-case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
-    bananapi,bpi-r4-2g5|bananapi,bpi-r4-poe) POE=1; BOARD_LABEL="BPI-R4 2.5GE (PoE)" ;;
-    *)                                       POE=0; BOARD_LABEL="BPI-R4" ;;
-esac
-
-printf "Board: %s\n\n" "$BOARD_LABEL"
-printf "Select your board RAM variant:\n"
+printf "Select your board RAM size:\n"
 printf "\n"
-printf "  1) 4GB\n"
-printf "  2) 8GB  (required for UniFi stack)\n"
+printf "  1) 4GB wired (no WiFi)\n"
+printf "  2) 8GB wired (no WiFi)\n"
 printf "\n"
 printf "Enter choice [1-2]: "
 read RAM_CHOICE
 
-# The NAND system only installs eMMC/NVMe, so it always comes from the wired
-# release: the standard (WiFi) NAND image is ~123 MB, which nearly fills the
-# 128 MB NAND, and users saw it hang at boot while the wired one works (#43).
+# NAND-система ставит только eMMC/NVMe, поэтому всегда берётся из wired-релиза.
 case "$RAM_CHOICE" in
     1) GH_TAG="release-4gb-wired"; SNAND_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-nand-snand-img.bin";     RAM_LABEL="4GB" ;;
     2) GH_TAG="release-8gb-wired"; SNAND_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-nand-8gb-snand-img.bin"; RAM_LABEL="8GB" ;;
@@ -49,14 +38,6 @@ case "$RAM_CHOICE" in
         ;;
 esac
 
-if [ "$POE" = 1 ]; then
-    case "$RAM_CHOICE" in
-        1) GH_TAG="release-4gb-poe-wired"; SNAND_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-nand-snand-img.bin" ;;
-        2) GH_TAG="release-8gb-poe-wired"; SNAND_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-nand-8gb-snand-img.bin" ;;
-    esac
-    RAM_LABEL="${RAM_LABEL} PoE"
-fi
-
 SNAND_IMG="/tmp/${SNAND_NAME}"
 SOURCE_IS_LOCAL=0
 
@@ -64,8 +45,8 @@ printf "\n"
 printf "  Selected: %s (%s)\n" "$RAM_LABEL" "$GH_TAG"
 printf "\n"
 
-# || 1. Check boot media ||||||||||||||||||||||||||||||||||||||||||||||||||||||
-# Must NOT be booted from NAND itself (can't rewrite the running NAND).
+# || 1. Проверка носителя ||||||||||||||||||||||||||||||||||||||||||||||||||||||
+# Нельзя загружаться из самого NAND: работающий NAND не перезаписать.
 
 printf "[ 1/6 ] Checking boot media...\n"
 
@@ -80,7 +61,7 @@ fi
 printf "        OK -- not running from NAND\n"
 printf "\n"
 
-# || 2. Check NAND device ||||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 2. Проверка устройства NAND ||||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 2/6 ] Checking NAND device...\n"
 
@@ -94,7 +75,7 @@ fi
 printf "        OK -- NAND device (spi0.0) found\n"
 printf "\n"
 
-# || 3. File source ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 3. Источник файла ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 3/6 ] File source...\n"
 printf "\n"
@@ -121,7 +102,7 @@ case "$USE_LOCAL" in
     *)
         printf "\n"
         printf "  Use default release or your own fork?\n"
-        printf "  [1] Default (woziwrt/bpi-r4-deploy)\n"
+        printf "  [1] Default (foric27/bpi-r4-deploy)\n"
         printf "  [2] My fork (same repo name, different username)\n"
         printf "\n"
         printf "  Select [1/2]: "
@@ -141,10 +122,10 @@ case "$USE_LOCAL" in
         SNAND_URL="https://github.com/${GH_USER}/${GH_REPO}/releases/download/${GH_TAG}/${SNAND_NAME}"
         printf "        URL: %s\n\n" "$SNAND_URL"
 
-        # || 4. Network check ||||||||||||||||||||||||||||||||||||||||||||||||
+        # || 4. Проверка сети ||||||||||||||||||||||||||||||||||||||||||||||||
         printf "[ 4/6 ] Network check...\n"
         printf "\n"
-        printf "        INFO: Internet required (~30-60 MB download)\n"
+        printf "        INFO: Internet required -- file size is listed in the release notes\n"
         printf "        Is ethernet connected? [yes/no]: "
         read NET_CONFIRM
 
@@ -173,7 +154,7 @@ case "$USE_LOCAL" in
         fi
         printf "        OK -- release available\n\n"
 
-        # || 5. Download snand-img.bin |||||||||||||||||||||||||||||||||||||||
+        # || 5. Скачивание snand-img.bin |||||||||||||||||||||||||||||||||||||||
         printf "[ 5/6 ] Downloading %s...\n\n" "$SNAND_NAME"
 
         wget -O "$SNAND_IMG" "$SNAND_URL"
@@ -189,7 +170,7 @@ case "$USE_LOCAL" in
         ;;
 esac
 
-# || 6. Confirm and write ||||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 6. Подтверждение и запись ||||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 6/6 ] Writing image to NAND...\n"
 printf "\n"
@@ -215,7 +196,7 @@ fi
 sync
 printf "        OK -- image written to NAND\n\n"
 
-# Keep local test files; only clean up downloaded ones.
+# Локальные файлы для тестов оставляем, удаляем только скачанные.
 if [ "$SOURCE_IS_LOCAL" = "0" ]; then
     rm -f "$SNAND_IMG"
     printf "        OK -- cleanup done\n"

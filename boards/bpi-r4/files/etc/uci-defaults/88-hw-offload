@@ -1,0 +1,13 @@
+#!/bin/sh
+# Аппаратное ускорение NAT/маршрутизации: nft flowtable с offload в PPE.
+# CONFIG_NET_MEDIATEK_SOC=y, mtk_ppe_offload.o вкомпилирован в ядро;
+# debugfs монтируется в /etc/init.d/boot до применения uci-defaults.
+# MTK-драйвер mtkhnat (kmod-mediatek_hnat) НЕ используется: CONFIG_NET_MEDIATEK_HNAT
+# в ядре не выставлен.
+# Если PPE-offload недоступен, fw4 сам откатится на software offload
+# (предупреждение в лог), поэтому включение безопасно.
+
+uci -q set firewall.@defaults[0].flow_offloading='1'
+uci -q set firewall.@defaults[0].flow_offloading_hw='1'
+uci -q commit firewall
+exit 0

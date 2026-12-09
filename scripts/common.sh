@@ -1,8 +1,133 @@
-# Build steps shared by both boards, sourced by build.sh.
-# $REPO is the repository root; the steps after fetch_sources and
-# add_kernel_patches run inside $REPO/openwrt.
+# shellcheck shell=bash
+# Шаги сборки, общие для всех плат; подключается из build.sh.
+# $REPO — корень репозитория; шаги после fetch_sources и add_kernel_patches
+# выполняются внутри $REPO/openwrt.
 
-# Read pins.conf; a value already in the environment wins.
+# --- Идемпотентное копирование (для --inc: не дёргать mtime неизменных файлов) ---
+
+# Копирует файл, только если он отличается; mtime источника сохраняется (-p),
+# поэтому неизменные файлы не триггерят пересборку в make.
+copy_file_p() {
+	local src=$1 dst=$2
+	if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+		return 0
+	fi
+	\cp -p "$src" "$dst"
+}
+
+# Копирует все *.patch из каталога в целевой (идемпотентно, mtime сохраняется).
+copy_patches() {
+	local src=$1 dst=$2 p
+	mkdir -p "$dst"
+	for p in "$src"/*.patch; do
+		[ -f "$p" ] || continue
+		copy_file_p "$p" "$dst/$(basename "$p")"
+	done
+}
+
+# Копирует дерево поверх, сохраняя mtime файлов (-p): изменённые файлы
+# копируются, неизменные сохраняют старое время.
+copy_tree_p() {
+	local src=$1 dst=$2
+	mkdir -p "$dst"
+	\cp -R -p "$src/." "$dst/"
+}
+
+# --- Состояние для --inc -----------------------------------------------------
+# Маркеры лежат в openwrt/tmp/.build-state: каталог в .gitignore, поэтому
+# `autobuild clean` (git clean -f -d, без -x) его не трогает, а полный сброс
+# дерева (git clean -dffx) стирает вместе с tmp — тогда всё выполняется заново.
+INCR_STATE=tmp/.build-state
+
+# Отпечаток набора фидов: feeds.conf.default + HEAD каждого клонированного фида.
+feeds_fingerprint() {
+	local d
+	{
+		if [ -f feeds.conf.default ]; then sha256sum <feeds.conf.default; fi
+		for d in feeds/*/; do
+			[ -d "$d/.git" ] || continue
+			printf '%s %s\n' "$(basename "$d")" "$(git -C "$d" rev-parse HEAD 2>/dev/null || echo none)"
+		done
+	} | sha256sum | cut -d' ' -f1
+}
+
+# Полный install фидов + запись маркера (используется и в fallback-путях,
+# когда маркер пришлось инвалидировать).
+feeds_install_now() {
+	local fp
+	mkdir -p "$INCR_STATE"
+	./scripts/feeds install -a
+	fp=$(feeds_fingerprint)
+	printf '%s\n' "$fp" >"$INCR_STATE/feeds.installed"
+}
+
+# Ставит симлинки фидов, только если набор фидов изменился (или маркера нет).
+feeds_install_maybe() {
+	local marker="$INCR_STATE/feeds.installed" fp cur
+	mkdir -p "$INCR_STATE"
+	fp=$(feeds_fingerprint)
+	cur=$(cat "$marker" 2>/dev/null || true)
+
+	if [ -n "$cur" ] && [ "$cur" = "$fp" ] && [ -n "$(ls -A package/feeds 2>/dev/null || true)" ]; then
+		echo "==> feeds install: пропуск (отпечаток фидов ${fp:0:12} не менялся)"
+		return 0
+	fi
+
+	echo "==> feeds install: полный (было: ${cur:-нет}, стало: $fp)"
+	feeds_install_now
+}
+
+# Сбрасывает маркер установленных фидов (если defconfig потерял пакеты).
+feeds_forget_installed() {
+	rm -f "$INCR_STATE/feeds.installed"
+}
+
+# Хэш входных данных .config: board-конфиг + значения, которые дописывает
+# add_config (плюс CCACHE_DIR). Считается в build.sh и входит в отпечаток
+# входных данных инкрементальной сборки (tmp/.build-state/fingerprint).
+# Пропуск перезаписи .config и `make defconfig` по этому хэшу сознательно НЕ
+# делается: в t22 такой пропуск откатили — прогон упал на syncconfig с новым
+# символом NVME_MULTIPATH (NEW). Defconfig выполняется всегда.
+config_input_fingerprint() {
+	{ sha256sum <"$1"; printf '%s\n' "${CCACHE_DIR:-}"; } | sha256sum | cut -d' ' -f1
+}
+
+# Пакеты, выбранные в board-конфиге (=y), но отсутствующие в .config.
+# Используется для проверки, что пропуск feeds install не «сломал» конфиг.
+missing_config_packages() {
+	local cfg=$1 p
+	# `|| true`: при set -o pipefail последний неудачный grep в цикле иначе
+	# делает функцию неуспешной (а пустой список отсутствующих — это норма).
+	{ grep -oE '^CONFIG_PACKAGE_[A-Za-z0-9_.+-]+=y$' "$cfg" |
+		sed 's/^CONFIG_PACKAGE_//; s/=y$//' |
+		while IFS= read -r p; do
+			grep -qF "CONFIG_PACKAGE_$p=" .config || printf '%s\n' "$p"
+		done; } || true
+}
+
+# Отпечаток всех входных данных сборки (наши файлы, HEAD деревьев, набор фидов).
+# Если он не менялся с прошлой успешной сборки и образы на месте, --inc сразу
+# сообщает «нечего делать». Вызывать из каталога openwrt.
+build_fingerprint() {
+	{
+		find "$REPO/build.sh" "$REPO/pins.conf" "$REPO/scripts" "$REPO/boards" "$REPO/common" \
+			-type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum
+		git -C "$REPO/openwrt" rev-parse HEAD 2>/dev/null || true
+		git -C "$REPO/mtk-openwrt-feeds" rev-parse HEAD 2>/dev/null || true
+		feeds_fingerprint
+	} | sha256sum | cut -d' ' -f1
+}
+
+# Все образы на месте (проверка для «нечего делать»).
+images_present() {
+	local d=bin/targets/mediatek/filogic
+	[ -f "$d/openwrt-mediatek-filogic-bananapi_bpi-r4-squashfs-sysupgrade.itb" ] &&
+		[ -f "$d/openwrt-mediatek-filogic-bananapi_bpi-r4-8gb-squashfs-sysupgrade.itb" ] &&
+		[ -f "$d/openwrt-mediatek-filogic-bananapi_bpi-r4-nand-snand-img.bin" ] &&
+		[ -f "$d/openwrt-mediatek-filogic-bananapi_bpi-r4-nand-8gb-snand-img.bin" ]
+}
+
+# Читает pins.conf; значение, уже заданное в окружении, имеет приоритет.
 load_pins() {
 	local key value
 	while IFS='=' read -r key value; do
@@ -11,6 +136,8 @@ load_pins() {
 	done < "$1"
 }
 
+# Готовит один источник: сброс и очистка дерева (кроме clean_exclude),
+# затем переключение на закреплённый коммит.
 fetch_source() {
 	local dir=$1 url=$2 branch=$3 commit=$4 clean_exclude=${5:-}
 	local -a clean_args=(-dffx)
@@ -24,91 +151,115 @@ fetch_source() {
 	else
 		git -C "$dir" reset --hard HEAD
 		git -C "$dir" clean "${clean_args[@]}"
-		# Fetch if the pinned commit is missing locally.
+		# Докачиваем, если закреплённого коммита нет локально.
 		git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$dir" fetch origin "$branch"
 	fi
 	git -C "$dir" checkout "$commit"
 }
 
 fetch_sources() {
-	# Keep downloaded sources; remove nested feed repositories and all build state.
+	# Скачанные исходники сохраняем; удаляем вложенные репозитории фидов
+	# и всё состояние сборки.
 	fetch_source openwrt https://github.com/openwrt/openwrt.git openwrt-25.12 "$OPENWRT_COMMIT" /dl
 	fetch_source mtk-openwrt-feeds https://github.com/mediatek/mtk-openwrt-feeds main "$MTK_COMMIT"
 }
 
-# Kernel patches for both boards go into the MTK feed, so the autobuild
-# prepare step puts them next to MediaTek's own.
+# Инкрементальный вариант fetch_source: дерево не трогаем, если оно уже на
+# закреплённом коммите. Сброс нужен только когда пин в pins.conf изменился или
+# клона нет — тогда filetime-кэш этого дерева теряется, о чём пишем в лог.
+check_source_pin() {
+	local dir=$1 url=$2 branch=$3 commit=$4 clean_exclude=${5:-}
+	local cur
+
+	if [ ! -d "$dir/.git" ]; then
+		echo "==> $dir: нет git-клона — полный fetch и сброс"
+		fetch_source "$dir" "$url" "$branch" "$commit" "$clean_exclude"
+		return
+	fi
+
+	cur=$(git -C "$dir" rev-parse --verify HEAD 2>/dev/null || true)
+	if [ "$cur" = "$commit" ]; then
+		echo "==> $dir: уже на ${commit:0:8} (пин совпадает, сброс не нужен)"
+		return
+	fi
+
+	echo "==> $dir: HEAD ${cur:0:8} не совпадает с пином ${commit:0:8}"
+	echo "    пин изменился — дерево сбрасывается полностью, кэш для него теряется"
+	fetch_source "$dir" "$url" "$branch" "$commit" "$clean_exclude"
+}
+
+# fetch_sources для --inc: сбрасываем дерево только при смене пина.
+fetch_sources_inc() {
+	check_source_pin openwrt https://github.com/openwrt/openwrt.git openwrt-25.12 \
+		"$OPENWRT_COMMIT" /dl
+	check_source_pin mtk-openwrt-feeds https://github.com/mediatek/mtk-openwrt-feeds main \
+		"$MTK_COMMIT"
+}
+
+# Патчи ядра для всех плат кладём в MTK-фид, поэтому шаг prepare автоборки
+# кладёт их рядом с патчами MediaTek.
 add_kernel_patches() {
-	\cp "$REPO"/common/patches/kernel/*.patch \
-		mtk-openwrt-feeds/25.12/files/target/linux/mediatek/patches-6.12/
+	copy_patches "$REPO/common/patches/kernel" \
+		mtk-openwrt-feeds/25.12/files/target/linux/mediatek/patches-6.12
 
-	# MTK feed 8074fe5b (2026-11-03) replaces the Aeonsemi AS21xxx driver with
-	# v2.5.3 (as2xxxx.c). On the BPI-R4 Pro 8X the Combo LAN port (Aeonsemi PHY
-	# behind MxL862xx port 5, mxl_lan5) then gets a 1G copper link but passes no
-	# frames from the link partner (rx_packets stays 0, in and out of the bridge);
-	# the previous driver passes them. Keep the previous driver: drop the update
-	# patch. The firmware (as21x1x_fw.bin, now in package as2xxxx-firmware) and
-	# CONFIG_AS21XXX_PHY are unchanged, so nothing else has to follow.
-	rm -f mtk-openwrt-feeds/25.12/files/target/linux/mediatek/patches-6.12/999-ephy-as21xxx-02-update-driver-to-v2.5.3.patch
+	# История обхода (снят 2026-12-06). MTK-фид 8074fe5b (2026-11-03) заменил
+	# драйвер Aeonsemi AS21xxx на v2.5.3 (as2xxxx.c), и мы молча удаляли патч
+	# 999-ephy-as21xxx-02-update-driver-to-v2.5.3.patch, чтобы остаться на
+	# прежнем драйвере: на BPI-R4 Pro 8X комбо-порт LAN (PHY Aeonsemi за портом 5
+	# MxL862xx, mxl_lan5) с новым драйвером поднимал медный линк 1G, но кадры не
+	# проходили (rx_packets оставался 0 и в бридже, и вне его). В ветке «только
+	# BPI-R4 wired 4/8 ГБ» этот обход не нужен: у BPI-R4 PHY Aeonsemi нет, Pro 8X
+	# из проекта исключён, а сам патч в закреплённом MTK присутствует. Больше
+	# ничего за драйвером не тянулось (firmware as21x1x_fw.bin и
+	# CONFIG_AS21XXX_PHY не менялись), так что удаление обхода безопасно.
 }
 
-# Since MTK feed c21f3b36 mt76/mac80211/hostapd come from
-# github.com/mediatek/softmac_* and the feed has no patch directories for
-# them any more. Pin the sources, then add our patches straight into the
-# packages. Each board lists the patches it takes in WIFI_PATCHES.
-add_wifi_patches() {
-	local p dir
-
-	sh "$REPO/common/softmac-pin.sh"
-	mkdir -p package/kernel/mt76/patches package/kernel/mac80211/patches/subsys \
-		package/network/services/hostapd/patches
-	for p in $WIFI_PATCHES; do
-		case $p in
-		mt76/*)     dir=package/kernel/mt76/patches ;;
-		mac80211/*) dir=package/kernel/mac80211/patches/subsys ;;
-		hostapd/*)  dir=package/network/services/hostapd/patches ;;
-		esac
-		\cp "$REPO/common/patches/wifi/$p" "$dir/"
-	done
-}
-
-# Patches both boards take from common/patches: the U-Boot NVMe/NAND/MMC
-# support and the NVMe DT overlay and fitblk boot.
+# Патчи, которые все платы берут из common/patches: поддержка NVMe/NAND/MMC
+# в U-Boot, NVMe DT-overlay и загрузка через fitblk. Отдельно — host-пакет dtc:
+# с системным gcc 15 его meson (werror=true) падает на const-qualifier в
+# libfdt, поэтому кладём туда наш патч (см. common/patches/dtc/).
 add_common_tree_patches() {
-	\cp "$REPO"/common/patches/uboot/*.patch package/boot/uboot-mediatek/patches/
-	\cp "$REPO"/common/patches/target/*.patch target/linux/mediatek/patches-6.12/
+	copy_patches "$REPO/common/patches/uboot" package/boot/uboot-mediatek/patches
+	copy_patches "$REPO/common/patches/target" target/linux/mediatek/patches-6.12
+	copy_patches "$REPO/common/patches/dtc" package/utils/dtc/patches
 }
 
-add_packages() {
-	\cp -r "$REPO/common/packages/sms-tool/" feeds/packages/utils/sms-tool
-	\cp -r "$REPO/common/packages/modemdata-main/" feeds/packages/utils/modemdata
-	\cp -r "$REPO/common/packages/luci-app-modemdata-main/luci-app-modemdata/" feeds/luci/applications
-	\cp -r "$REPO/common/packages/luci-app-lite-watchdog/" feeds/luci/applications
-	\cp -r "$REPO/common/packages/luci-app-sms-tool-js-main/luci-app-sms-tool-js/" feeds/luci/applications
-}
-
-# Files baked into the image: common/files, then the board's files on top.
+# Файлы, попадающие в образ: common/files, затем файлы платы поверх них.
 add_files() {
-	mkdir -p files
-	\cp -R "$REPO/common/files/." files/
-	\cp -R "$REPO/boards/$BOARD/files/." files/
+	copy_tree_p "$REPO/common/files" files
+	copy_tree_p "$REPO/boards/$BOARD/files" files
 }
 
 add_after_feeds() {
-	# Boards without their own fit.sh (BPI-R4 Lite) keep the upstream one.
+	# Если у платы есть свой fit.sh, подменяем штатный; иначе остаётся
+	# апстримный.
 	if [ -f "$REPO/boards/$BOARD/fit.sh" ]; then
-		\cp "$REPO/boards/$BOARD/fit.sh" package/utils/fitblk/files/fit.sh
+		copy_file_p "$REPO/boards/$BOARD/fit.sh" package/utils/fitblk/files/fit.sh
 	fi
-
-	\cp -r "$REPO/common/qmi.sh" package/network/utils/uqmi/files/lib/netifd/proto/
-	chmod -R 755 package/network/utils/uqmi/files/lib/netifd/proto
-	chmod -R 755 feeds/luci/applications/luci-app-modemdata/root
-	chmod -R 755 feeds/luci/applications/luci-app-sms-tool-js/root
-	chmod -R 755 feeds/packages/utils/modemdata/files/usr/share
 }
 
+# Ставит значение символа .config: убирает прежнюю строку (в том числе
+# «# CONFIG_X is not set») и дописывает в конец, чтобы значение из add_config
+# имело приоритет и в файле не было дубликатов (kconfig иначе ругается
+# «warning: override», а make читает последнее значение).
+set_config() {
+	local cfg=${3:-.config}
+	sed -i "/^$1=/d; /^# $1 is not set$/d" "$cfg"
+	echo "$1=$2" >>"$cfg"
+}
+
+# Дописывается в .config после defconfig: trusted-firmware-a под 4 ГБ RAM и
+# ccache. CONFIG_CCACHE объявлен в config/Config-devel.in под `if DEVEL`,
+# поэтому нужен и CONFIG_DEVEL (на саму сборку он не влияет — других проверок
+# CONFIG_DEVEL в правилах нет). Каталог кэша задаём явно — тот же, что build.sh
+# экспортирует в CCACHE_DIR: пустое значение означает $(TOPDIR)/.ccache,
+# который стирает полный сброс сборочного дерева.
 add_config() {
-	echo "CONFIG_PACKAGE_trusted-firmware-a-mt7988-emmc-comb-4bg=y" >> .config
-	echo "CONFIG_PACKAGE_trusted-firmware-a-mt7988-sdmmc-comb-4bg=y" >> .config
-	echo "CONFIG_PACKAGE_trusted-firmware-a-mt7988-spim-nand-ubi-comb-4bg=y" >> .config
+	local cfg=${1:-.config}
+	set_config CONFIG_PACKAGE_trusted-firmware-a-mt7988-emmc-comb-4bg y "$cfg"
+	set_config CONFIG_PACKAGE_trusted-firmware-a-mt7988-sdmmc-comb-4bg y "$cfg"
+	set_config CONFIG_PACKAGE_trusted-firmware-a-mt7988-spim-nand-ubi-comb-4bg y "$cfg"
+	set_config CONFIG_DEVEL y "$cfg"
+	set_config CONFIG_CCACHE y "$cfg"
+	set_config CONFIG_CCACHE_DIR "\"${CCACHE_DIR:-$HOME/.ccache}\"" "$cfg"
 }

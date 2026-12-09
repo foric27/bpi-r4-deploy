@@ -1,0 +1,19 @@
+dtc 1.7.2 (host-пакет package/utils/dtc) не собирается системным gcc 15:
+memchr() возвращает const void*, поэтому в libfdt/fdt_overlay.c указатель
+sep должен быть const char*, а не char* — gcc 15 сделал для такого
+присваивания -Wdiscarded-qualifiers, а meson в dtc включает werror=true,
+и предупреждение становится ошибкой (явный cast тоже ловится -Wcast-qual).
+Тип sep меняем на const char* (в апстриме dtc исправлено так же); на gcc 11
+в CI патч безвреден.
+--- a/libfdt/fdt_overlay.c
++++ b/libfdt/fdt_overlay.c
+@@ -409,7 +409,8 @@
+ 		const char *fixup_str = value;
+ 		uint32_t path_len, name_len;
+ 		uint32_t fixup_len;
+-		char *sep, *endptr;
++		const char *sep;
++		char *endptr;
+ 		int poffset, ret;
+ 
+ 		fixup_end = memchr(value, '\0', len);

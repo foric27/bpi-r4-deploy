@@ -1,0 +1,14 @@
+#!/bin/sh
+# LuCI/uHTTPd: нестандартные порты по умолчанию (HTTP 8888, HTTPS 8443),
+# чтобы не занимать 80/443 и не конфликтовать с другими сервисами.
+
+uci -q batch <<-EOF
+	delete uhttpd.main.listen_http
+	delete uhttpd.main.listen_https
+	add_list uhttpd.main.listen_http='0.0.0.0:8888'
+	add_list uhttpd.main.listen_http='[::]:8888'
+	add_list uhttpd.main.listen_https='0.0.0.0:8443'
+	add_list uhttpd.main.listen_https='[::]:8443'
+	commit uhttpd
+EOF
+exit 0

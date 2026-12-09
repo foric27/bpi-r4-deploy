@@ -1,5 +1,5 @@
 #!/bin/sh
-# Enable and run the BPI-R4 port-LED register fix at boot.
+# Включает и запускает фикс регистров LED портов BPI-R4 при загрузке.
 [ -x /etc/init.d/mtk-led-fix ] || exit 0
 /etc/init.d/mtk-led-fix enable
 /etc/init.d/mtk-led-fix start

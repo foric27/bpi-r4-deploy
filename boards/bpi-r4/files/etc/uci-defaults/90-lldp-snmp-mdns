@@ -1,0 +1,25 @@
+#!/bin/sh
+# LLDP, SNMP и mDNS: включены по умолчанию.
+# lldpd опрашивает loopback/lan/wan, отдаёт LLDP также через SNMP (AgentX).
+# snmpd: только чтение по community, запись — лишь с localhost.
+# Секция system в /etc/config/snmpd анонимная, поэтому путь — @system[0].
+
+uci -q batch <<-EOF
+	set lldpd.config.enable_lldp='1'
+	set lldpd.config.enable_cdp='1'
+	set lldpd.config.enable_fdp='1'
+	set lldpd.config.enable_sonmp='1'
+	set lldpd.config.enable_edp='1'
+	set lldpd.config.lldp_location='address country RU'
+	delete lldpd.config.interface
+	add_list lldpd.config.interface='loopback'
+	add_list lldpd.config.interface='lan'
+	add_list lldpd.config.interface='wan'
+	commit lldpd
+
+	set snmpd.@system[0].sysLocation='BPI-R4 router'
+	set snmpd.@system[0].sysContact='admin@bpi-r4.local'
+	set snmpd.@system[0].sysName='bpi-r4'
+	commit snmpd
+EOF
+exit 0

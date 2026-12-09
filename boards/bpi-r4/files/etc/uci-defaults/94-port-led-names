@@ -1,12 +1,12 @@
 #!/bin/sh
-# Point the port LEDs at the names the kernel registers.
+# Приводит имена светодиодов портов к тем, что регистрирует ядро.
 #
-# Since the MTK Aeonsemi driver 2.5.3 no longer rewrites the phy_id of
-# other PHYs, the MT7988 built-in gphys bind to the "MediaTek MT7988 PHY"
-# driver, which registers their LEDs as mt7530_dsa-0:NN:green:* (the MTK
-# switch mdio bus name). board.d still writes mt7530-0:NN:green:* (the
-# mainline bus name), so the netdev triggers (link + tx/rx, offloaded to
-# the PHY) were never attached and the LEDs stayed lit without blinking.
-# Also fixes configs kept across a sysupgrade from an older release.
+# После драйвера MTK Aeonsemi 2.5.3 (он больше не переписывает phy_id чужих
+# PHY) встроенные gphy MT7988 привязываются к драйверу "MediaTek MT7988 PHY",
+# и он регистрирует свои LED как mt7530_dsa-0:NN:green:* (имя mdio-шины
+# коммутатора MTK). board.d по-прежнему пишет mt7530-0:NN:green:* (имя шины
+# мейнлайн-драйвера), поэтому триггеры netdev (link + tx/rx, вынесенные в PHY)
+# не привязывались и светодиоды горели без мигания.
+# Заодно исправляет конфиг, сохранённый при sysupgrade со старого релиза.
 sed -i "s/'mt7530-0:/'mt7530_dsa-0:/" /etc/config/system
 exit 0

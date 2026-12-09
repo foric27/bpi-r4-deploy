@@ -1,45 +1,46 @@
 #!/bin/sh /etc/rc.common
 #
-# BPI-R4 (MTK SDK): program the mt7530 gphy port-LED registers.
+# BPI-R4 (MTK SDK): программирует регистры LED портов gphy mt7530.
 #
-# The 4 LAN gphys bind to the Generic PHY driver under the mt7530-mmio
-# DSA switch, so nothing configures their LEDs. The pins are muxed by
-# the mt7988a-bananapi-bpi-r4-leds overlay; here we set the LED control
-# registers via mdio so the ports show link + activity.
+# Четыре LAN-gphy привязываются к Generic PHY driver под DSA-коммутатором
+# mt7530-mmio, поэтому их светодиоды ничем не настраиваются. Пины мультиплексирует
+# оверлей mt7988a-bananapi-bpi-r4-leds; здесь мы через mdio задаём регистры
+# управления LED, чтобы порты показывали link + activity.
 #
-# Per port there are two LEDs (MMD VEND2 = 0x1f):
-#   LED0 (green)  ON_CTRL 0x24  BLINK_CTRL 0x25
-#   LED1 (amber)  ON_CTRL 0x26  BLINK_CTRL 0x27
-# ON_CTRL  0x_007 = ENABLE | LINK1000 | LINK100 | LINK10   (on at link)
-# BLINK    0x003f = tx/rx blink on 10/100/1000             (activity)
-# Bit 0x4000 (POLARITY) is needed on phy0/phy1/phy2 (active-low); phy3 is
-# active-high (no POLARITY). Wrong polarity lights the LED with NO link.
-# Only the green LED (LED0) is wired on the BPI-R4 - the amber/right LED
-# (LED1) net is NC on this board, so we configure led0 only.
+# На порт приходится два светодиода (MMD VEND2 = 0x1f):
+#   LED0 (зелёный) ON_CTRL 0x24  BLINK_CTRL 0x25
+#   LED1 (жёлтый)  ON_CTRL 0x26  BLINK_CTRL 0x27
+# ON_CTRL  0x_007 = ENABLE | LINK1000 | LINK100 | LINK10   (горит при линке)
+# BLINK    0x003f = мигание tx/rx на 10/100/1000           (активность)
+# Бит 0x4000 (POLARITY) нужен на phy0/phy1/phy2 (active-low); phy3 —
+# active-high (без POLARITY). Неверная полярность зажигает LED БЕЗ линка.
+# На BPI-R4 разведён только зелёный LED (LED0) — цепь жёлтого/правого LED
+# (LED1) на этой плате NC, поэтому настраиваем только led0.
 #
-# --- board-specific tunables (BPI-R4) ----------------------------------
-LED_ON_CTRL=0x24            # MMD 0x1f register: "LED on" control
-LED_BLINK_CTRL=0x25         # MMD 0x1f register: "LED blink" control
-LED_ON_ACTIVE_LOW=0xc007    # on-at-link, POLARITY set  (phy0/phy1; phy2 on eMMC)
-LED_ON_ACTIVE_HIGH=0x8007   # on-at-link, no POLARITY   (phy3; phy2 on SD/NAND)
-LED_BLINK_TXRX=0x003f       # blink on tx/rx, all speeds
+# --- настройки платы (BPI-R4) ------------------------------------------
+LED_ON_CTRL=0x24            # регистр MMD 0x1f: управление "LED on"
+LED_BLINK_CTRL=0x25         # регистр MMD 0x1f: управление "LED blink"
+LED_ON_ACTIVE_LOW=0xc007    # горит при линке, POLARITY выставлен (phy0/phy1; phy2 на eMMC)
+LED_ON_ACTIVE_HIGH=0x8007   # горит при линке, без POLARITY (phy3; phy2 на SD/NAND)
+LED_BLINK_TXRX=0x003f       # мигание tx/rx на всех скоростях
 PORTS_ACTIVE_LOW="0 1"      # WAN, LAN1
 PORTS_ACTIVE_HIGH="3"       # LAN3
-# phy2 (LAN2) LED polarity is BOOT-MEDIUM DEPENDENT (HW-verified on BPI-R4):
-#   SD/NAND boot -> active-high (0x8007) = dark at no-link
-#   eMMC    boot -> active-low  (0xc007) = dark at no-link
-# Same register value gives the OPPOSITE result on eMMC vs SD/NAND, for phy2
-# only (phy0/1/3 are uniform). phy2's group is chosen at runtime in apply_leds.
+# Полярность LED у phy2 (LAN2) ЗАВИСИТ ОТ НОСИТЕЛЯ ЗАГРУЗКИ (проверено на железе BPI-R4):
+#   загрузка SD/NAND -> active-high (0x8007) = не горит без линка
+#   загрузка eMMC    -> active-low  (0xc007) = не горит без линка
+# Одно и то же значение регистра даёт ПРОТИВОПОЛОЖНЫЙ результат на eMMC и
+# SD/NAND — только для phy2 (phy0/1/3 единообразны). Группа phy2 выбирается
+# в рантайме в apply_leds.
 # -----------------------------------------------------------------------
 
-# Run early so the brief power-on "WAN/LAN1 lit" (inverted gphy default,
-# before the registers are programmed) is as short as possible. The work
-# is backgrounded and waits for the switch mdio bus, so an early START
-# never blocks boot even with the switch's probe deferral.
+# Запускаемся рано, чтобы короткое "WAN/LAN1 горят" при включении (инвертированное
+# умолчание gphy, пока регистры не записаны) было как можно короче. Работа уходит
+# в фон и ждёт mdio-шину коммутатора, поэтому ранний START не блокирует загрузку
+# даже при отложенном probe коммутатора.
 START=10
 
-# Find the mt7530 switch mdio bus dynamically (don't hardcode the name):
-# prefer the well-known mt7530_dsa-0, otherwise the first *dsa* bus.
+# Ищем mdio-шину коммутатора mt7530 динамически (не хардкодим имя):
+# предпочитаем известную mt7530_dsa-0, иначе первую шину *dsa*.
 find_bus() {
 	[ -e /sys/class/mdio_bus/mt7530_dsa-0 ] && { echo mt7530_dsa-0; return; }
 	for b in /sys/class/mdio_bus/*dsa*; do
@@ -50,7 +51,7 @@ find_bus() {
 apply_leds() {
 	command -v mdio >/dev/null 2>&1 || return 0
 
-	# wait up to ~30s for the mt7530 switch mdio bus to appear
+	# ждём появления mdio-шины коммутатора mt7530 до ~30 с
 	local bus i=0
 	while [ "$i" -lt 60 ]; do
 		bus=$(find_bus)
@@ -59,26 +60,26 @@ apply_leds() {
 	done
 	[ -n "$bus" ] || return 0
 
-	# If a future kernel/driver already exposes these gphy LEDs through
-	# /sys/class/leds (i.e. the workaround is no longer needed), skip -
-	# so we never fight a driver that took over LED control.
+	# Если будущее ядро/драйвер уже отдаёт эти gphy-LED через /sys/class/leds
+	# (то есть обход больше не нужен) — выходим, чтобы не спорить с драйвером,
+	# который взял управление LED на себя.
 	for l in /sys/class/leds/*mt7530* /sys/class/leds/*lan*phy*; do
 		[ -e "$l" ] && return 0
 	done
 
-	# Green LED0 = link + activity: on at link, blink on tx/rx.
-	# Per-port polarity is board-specific (confirmed live on the BPI-R4):
-	# phy0/phy1/phy2 are active-low (need POLARITY -> 0xc007), phy3 is
-	# active-high (no POLARITY -> 0x8007). Wrong polarity lights the LED
-	# when there is NO link.
-	# phy2 (LAN2) polarity depends on the boot medium (see tunables note).
-	# eMMC boot = NOT NAND/ubi AND the eMMC hardware boot partition exists
-	# (SD has no mmcblk0boot0; on NAND boot the cmdline carries ubi.block).
+	# Зелёный LED0 = линк + активность: горит при линке, мигает на tx/rx.
+	# Полярность по портам зависит от платы (подтверждено на живой BPI-R4):
+	# phy0/phy1/phy2 — active-low (нужен POLARITY -> 0xc007), phy3 —
+	# active-high (без POLARITY -> 0x8007). Неверная полярность зажигает LED
+	# при ОТСУТСТВИИ линка.
+	# Полярность phy2 (LAN2) зависит от носителя загрузки (см. заметку в настройках).
+	# Загрузка eMMC = НЕ NAND/ubi И есть аппаратный boot-раздел eMMC
+	# (у SD нет mmcblk0boot0; при загрузке с NAND в cmdline есть ubi.block).
 	local low="$PORTS_ACTIVE_LOW" high="$PORTS_ACTIVE_HIGH"
 	if ! grep -q "ubi.block" /proc/cmdline && [ -e /dev/mmcblk0boot0 ]; then
-		low="$low 2"      # eMMC boot  -> phy2 active-low  (0xc007)
+		low="$low 2"      # загрузка eMMC  -> phy2 active-low  (0xc007)
 	else
-		high="$high 2"    # SD/NAND boot -> phy2 active-high (0x8007)
+		high="$high 2"    # загрузка SD/NAND -> phy2 active-high (0x8007)
 	fi
 
 	local p
@@ -93,7 +94,7 @@ apply_leds() {
 }
 
 boot() {
-	# background: don't block boot while waiting for the switch
+	# в фоне: не блокируем загрузку ожиданием коммутатора
 	apply_leds &
 }
 

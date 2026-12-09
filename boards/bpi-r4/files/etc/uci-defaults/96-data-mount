@@ -1,10 +1,10 @@
 #!/bin/sh
-# 96-data-mount: mount the NVMe data partition (LABEL=data) at /data.
+# 96-data-mount: монтирует раздел данных NVMe (метка data) в /data.
 #
-# Runtime-gated, NVMe-only: the 'data' partition is created ONLY by
-# install-nvme.sh, so blkid -L data resolves only on an NVMe install. The
-# rootfs squashfs is shared across all media (one build -> SD/eMMC/NVMe/NAND),
-# so this must gate at runtime -> on SD/eMMC/NAND it is a silent no-op.
+# Проверка во время выполнения, только для NVMe: раздел 'data' создаёт ТОЛЬКО
+# install-nvme.sh, поэтому blkid -L data срабатывает лишь на NVMe-установке.
+# Корневой squashfs общий для всех носителей (одна сборка → SD/eMMC/NVMe/NAND),
+# так что проверять надо именно в рантайме: на SD/eMMC/NAND это тихий no-op.
 blkid -L data >/dev/null 2>&1 || exit 0
 
 if ! uci -q show fstab | grep -q "\.label='data'"; then

@@ -1,36 +1,40 @@
 #!/bin/sh
-# /lib/preinit/19-expand-fit-rootfs   (BPI-R4 / FIT-fitblk, SD-card only)
+# /lib/preinit/19-expand-fit-rootfs   (BPI-R4 / FIT-fitblk, только SD-карта)
 #
-# First-boot auto-expand for OpenWrt FIT/fitblk images.  The image is flashed
-# small; the 'production' GPT partition holds the FIT, and the read-write
-# overlay (/dev/fitrw, rootfs_data) is the free space *after* the FIT inside
-# 'production'.  On a bigger card the rest is unused.
+# Авторасширение overlay при первой загрузке для образов OpenWrt FIT/fitblk.
+# Образ записывается маленьким; FIT лежит в GPT-разделе 'production', а
+# read-write overlay (/dev/fitrw, rootfs_data) — это свободное место *после*
+# FIT внутри 'production'. На карте большего размера остаток не используется.
 #
-# This hook runs in PREINIT, BEFORE the overlay is mounted, so /dev/fitrw is
-# OFFLINE and resizable.  It is purely ADDITIVE: it only extends the tail of
-# 'production' and grows the overlay; it never touches the FIT, the boot
-# environment, or any other partition.  Self-detecting + idempotent.
+# Хук выполняется в PREINIT, ДО монтирования overlay, поэтому /dev/fitrw ещё
+# OFFLINE и его можно расширять. Работает строго АДДИТИВНО: только продлевает
+# хвост 'production' и растит overlay; FIT, загрузочное окружение и другие
+# разделы не трогает. Самодетектируется и идемпотентен.
 #
-#   boot 1: production doesn't reach card end -> fix backup GPT + grow -> reboot
-#   boot 2: fitblk now shows big fitrw -> resize.f2fs (offline) to fill it
-#   later : nothing to do
+#   загрузка 1: 'production' не доходит до конца карты -> чиним backup GPT,
+#               растим раздел -> перезагрузка
+#   загрузка 2: fitblk уже показывает большой fitrw -> resize.f2fs (offline)
+#               на весь размер
+#   позже     : делать нечего
 #
-# SAFETY GATES (must ALL hold, else silent no-op):
-#   gate 1: booted from a *proven SD card* (fail-closed positive test). The
-#           boot disk must be an mmcblk that (a) exposes NO hw boot area
-#           (mmcblkXboot0 -> eMMC) and (b) reports device/type = "SD". eMMC is
-#           MMC_TYPE_MMC ("MMC") and has boot0; NVMe/NAND are not mmcblk at
-#           all. Anything not positively identified as SD is skipped.
-#   gate 2: 'production' is the *last* partition on the disk (nothing extends
-#           past it). Protects multi-partition layouts (NVMe data/protect,
-#           UniFi) where production is intentionally small with data after it.
+# ЗАЩИТНЫЕ ГЕЙТЫ (должны выполняться ВСЕ, иначе тихий no-op):
+#   гейт 1: загрузились именно с *подтверждённой SD-карты* (fail-closed
+#           положительный тест). Загрузочный диск должен быть mmcblk, у
+#           которого (а) нет аппаратной boot-области (mmcblkXboot0 -> это eMMC)
+#           и (б) device/type = "SD". У eMMC тип MMC_TYPE_MMC ("MMC") и есть
+#           boot0; NVMe/NAND вообще не mmcblk. Всё, что не опознано как SD
+#           положительно, пропускается.
+#   гейт 2: 'production' — *последний* раздел на диске (ничто не выходит за его
+#           конец). Защищает многораздельные раскладки (например, NVMe с
+#           data после production), где production намеренно маленький,
+#           а данные лежат дальше.
 
 expand_fit_rootfs() {
 	[ -e /dev/fitrw ] || return 0
 	command -v parted     >/dev/null 2>&1 || return 0
 	command -v resize.f2fs >/dev/null 2>&1 || return 0
 
-	# --- resolve the BOOT disk from the rootdisk phandle (cf. fit.sh) -------
+	# --- определяем ЗАГРУЗОЧНЫЙ диск по phandle rootdisk (см. fit.sh) ------
 	[ -e /sys/firmware/devicetree/base/chosen/rootdisk ] || return 0
 	local rd disk="" ph b
 	rd=$(cat /sys/firmware/devicetree/base/chosen/rootdisk)
@@ -39,7 +43,7 @@ expand_fit_rootfs() {
 		[ "$rd" = "$(cat "$ph")" ] || continue
 		b="${ph%/of_node/phandle}"; disk="/dev/$(basename "$b")"; break
 	done
-	# rootdisk usually points at the production *partition*; reduce to its disk
+	# rootdisk обычно указывает на *раздел* production; сводим к его диску
 	case "$disk" in
 		/dev/mmcblk*p*) disk="${disk%p*}" ;;
 		/dev/nvme*p*)   disk="${disk%p*}" ;;
@@ -47,43 +51,43 @@ expand_fit_rootfs() {
 	esac
 	[ -b "$disk" ] || return 0
 
-	# --- GATE 1: act ONLY on a proven SD card (fail-closed) ----------------
-	# Everything not positively identified as an SD card is skipped. The mmc
-	# core sets the card type at init: a real SD card reports device/type="SD"
-	# and has no hw boot area; eMMC reports "MMC" (MMC_TYPE_MMC) AND exposes
-	# mmcblkXboot0; NVMe/NAND are not mmcblk devices at all.
+	# --- ГЕЙТ 1: действуем ТОЛЬКО на подтверждённой SD-карте (fail-closed) --
+	# Всё, что не опознано как SD-карта положительно, пропускается. mmc-ядро
+	# выставляет тип карты при инициализации: настоящая SD-карта сообщает
+	# device/type="SD" и не имеет аппаратной boot-области; eMMC сообщает "MMC"
+	# (MMC_TYPE_MMC) И выставляет mmcblkXboot0; NVMe/NAND — вообще не mmcblk.
 	case "$disk" in
-		/dev/mmcblk*) ;;			# candidate, verify below
-		*) return 0 ;;				# not mmc (NVMe/NAND/...) -> no-op
+		/dev/mmcblk*) ;;			# кандидат, проверяем ниже
+		*) return 0 ;;				# не mmc (NVMe/NAND/...) -> no-op
 	esac
-	[ -e "${disk}boot0" ] && return 0		# eMMC hw boot area -> no-op
+	[ -e "${disk}boot0" ] && return 0		# аппаратная boot-область eMMC -> no-op
 	[ "$(cat /sys/class/block/$(basename "$disk")/device/type 2>/dev/null)" = "SD" ] \
-		|| return 0				# not a proven SD card -> no-op
+		|| return 0				# не подтверждённая SD-карта -> no-op
 
-	# --- find the 'production' partition number on that disk ----------------
+	# --- ищем номер раздела 'production' на этом диске ----------------------
 	local pnum
 	pnum=$(parted -ms "$disk" print 2>/dev/null | awk -F: '$6=="production"{print $1}')
 	[ -n "$pnum" ] || return 0
 
-	# --- disk size + production end (sectors) ------------------------------
+	# --- размер диска и конец production (в секторах) -----------------------
 	local dsz pend
 	dsz=$(parted -ms "$disk" unit s print 2>/dev/null | awk -F: 'NR==2{sub("s","",$2);print $2}')
 	pend=$(parted -ms "$disk" unit s print 2>/dev/null | awk -F: -v n="$pnum" '$1==n{sub("s","",$3);print $3}')
 	[ -n "$dsz" ] && [ -n "$pend" ] || return 0
 
-	# --- GATE 2: 'production' must be the LAST partition -------------------
-	# If any partition ends past production, production is not last (something
-	# is deliberately placed after it) -> never grow into it.
+	# --- ГЕЙТ 2: 'production' должен быть ПОСЛЕДНИМ разделом ----------------
+	# Если какой-то раздел заканчивается позже production, значит production не
+	# последний (после него намеренно что-то размещено) -> не растим в него.
 	local maxend
 	maxend=$(parted -ms "$disk" unit s print 2>/dev/null | \
 		awk -F: 'NR>2 && $1 ~ /^[0-9]+$/ {e=$3; sub("s","",e); if(e+0>m+0) m=e} END{print m}')
-	[ "$pend" = "$maxend" ] || return 0		# production not last -> no-op
+	[ "$pend" = "$maxend" ] || return 0		# production не последний -> no-op
 
-	# --- 1) grow production if it doesn't (nearly) reach the card end -------
+	# --- 1) растим production, если он не доходит до конца карты ------------
 	if [ $((dsz - pend)) -gt 8192 ]; then
 		echo "preinit: expanding ${disk} production (p${pnum}) to fill SD card" > /dev/console
-		# post-dd the backup GPT sits at the image end; relocate it to the
-		# real card end first ("OK" = use primary, "Fix" = use all space)
+		# после dd backup GPT стоит в конце образа; сначала переносим его в
+		# реальный конец карты ("OK" = взять primary, "Fix" = занять всё место)
 		printf 'OK\nFix\n' | parted ---pretend-input-tty "$disk" print > /dev/console 2>&1
 		parted -s -- "$disk" resizepart "$pnum" 100% > /dev/console 2>&1 && {
 			sync; sleep 1
@@ -93,9 +97,10 @@ expand_fit_rootfs() {
 		return 0
 	fi
 
-	# --- 2) production is full: grow the fitrw f2fs to fill its block dev ----
-	# fitrw is offline here. Mount/umount once to replay the f2fs log, then
-	# resize. resize.f2fs is a fast no-op if the fs already fills the device.
+	# --- 2) production уже на весь размер: растим f2fs на весь блочный уст. -
+	# Здесь fitrw offline. Один раз монтируем/размонтируем, чтобы проиграть
+	# журнал f2fs, затем расширяем. resize.f2fs — быстрый no-op, если fs уже
+	# занимает весь раздел.
 	local m=/tmp/.fitrw-chk
 	mkdir -p "$m"
 	if mount -t f2fs /dev/fitrw "$m" 2>/dev/null; then

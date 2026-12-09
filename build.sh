@@ -1,57 +1,243 @@
 #!/bin/bash
-# Build one board and variant:
+# Сборка одного варианта платы:
 #
-#   ./build.sh <board> <variant>
-#     board:   bpi-r4 | bpi-r4-pro-8x | bpi-r4-lite   (boards/<board>/board.sh)
-#     variant: standard (Wi-Fi) | wired   (boards/<board>/configs/<variant>.config)
+#   ./build.sh bpi-r4 wired          # полный сброс деревьев и полная сборка
+#   ./build.sh bpi-r4 wired --inc    # инкрементально, без сброса деревьев
+#     board:   bpi-r4                     (boards/<board>/board.sh)
+#     variant: wired                      (boards/<board>/configs/<variant>.config)
 #
-# Run from the repository root. Source checkouts in ./openwrt and
-# ./mtk-openwrt-feeds are reset and cleaned first, keeping only ./openwrt/dl
-# for downloaded sources. Images end up in openwrt/bin/targets/mediatek/filogic.
+# Запускать из корня репозитория. Без --inc исходники в ./openwrt и
+# ./mtk-openwrt-feeds сбрасываются и очищаются (reset --hard + clean -dffx);
+# сохраняется только ./openwrt/dl (скачанные исходники). При --inc сброса нет,
+# пока HEAD в дереве совпадает с pins.conf: тогда между сборками живёт
+# filetime-кэш openwrt/.ab/keep, prepare возвращает неизменённым файлам прежние
+# mtime, и make пересобирает только затронутое. Если пин разошёлся, дерево всё
+# равно сбрасывается полностью — об этом пишется в лог.
+# Образы появляются в openwrt/bin/targets/mediatek/filogic.
 #
-# What is shared by both boards lives in common/, what is not in boards/.
-# The upstream revisions are in pins.conf.
+# Параллелизм и кэш компилятора: JOBS=$(nproc) задач (все ядра; можно понизить
+# через JOBS=20 …), ccache в $HOME/.ccache (если HOME только для чтения —
+# в .agent/ccache), max_size 20 GiB (при 10G кэш переполнялся).
+# MTK autobuild собирает с -j$((nproc+1)) (autobuild/unified/rules), а nproc
+# учитывает OMP_NUM_THREADS, поэтому OMP_NUM_THREADS=JOBS-1 даёт ровно -jJOBS
+# без правок в чужом дереве фида.
+#
+# Лог сборки: .agent/logs/build-<board>-<variant>-<дата>-<время>.log, ссылка
+# .agent/logs/build-latest.log; вывод дублируется в консоль.
+#
+# Точечная пересборка в уже готовом дереве (без ./build.sh):
+#   cd openwrt
+#   make target/linux/clean && make target/linux/compile    # target-патчи
+#   make package/<имя>/clean && make package/<имя>/compile  # один пакет
+#   make -j$(nproc)                                        # дособрать всё
+#   make -j$(nproc) V=s                                    # подробный лог
+#
+# То, что общее для всех плат, лежит в common/, специфичное — в boards/.
+# Ревизии upstream — в pins.conf.
 set -euo pipefail
 
-usage() { echo "usage: $0 <bpi-r4|bpi-r4-pro-8x|bpi-r4-lite> <standard|wired>" >&2; exit 1; }
+usage() {
+	cat >&2 <<'EOF'
+usage: ./build.sh bpi-r4 wired [--inc]
+
+  --inc  инкрементальная сборка: ./openwrt и ./mtk-openwrt-feeds не
+         сбрасываются, если они уже на коммитах из pins.conf; перед prepare
+         выполняется `autobuild.sh filogic clean`, который сохраняет
+         filetime-кэш openwrt/.ab/keep (make пересобирает только изменившееся).
+         Без флага — полный сброс: reset --hard + clean -dffx.
+EOF
+	exit 1
+}
 
 BOARD=${1:-}
 VARIANT=${2:-}
+
+INC=0
+for arg in "${@:3}"; do
+	case $arg in
+		--inc) INC=1 ;;
+		-h|--help) usage ;;
+		*) echo "неизвестный аргумент: $arg" >&2; usage ;;
+	esac
+done
+
 [ -f "boards/$BOARD/board.sh" ] || usage
 [ -f "boards/$BOARD/configs/$VARIANT.config" ] || usage
 
 REPO=$(pwd)
+# Оба файла подключаются по вычисляемому пути (плата задаётся аргументом).
+# shellcheck disable=SC1090
 . "$REPO/scripts/common.sh"
+# shellcheck disable=SC1090
 . "$REPO/boards/$BOARD/board.sh"
 
-load_pins "$REPO/pins.conf"
+# Профиль MediaTek autobuild без Wi-Fi: проводной BPI-R4.
+PROFILE=filogic
 
-case $VARIANT in
-standard) PROFILE=filogic-mac80211-mt798x_rfb-wifi7_nic ;;
-wired)    PROFILE=filogic ;;
-esac
+# Параллелизм: по требованию владельца используем все доступные ядра.
+# MTK autobuild собирает с -j$((nproc+1)), а nproc учитывает OMP_NUM_THREADS:
+# OMP_NUM_THREADS=JOBS-1 превращает это в ровно -jJOBS. Если 24 задачи упрутся
+# в 31 ГиБ RAM (OOM), JOBS можно понизить из окружения: JOBS=20 ./build.sh …
+JOBS=${JOBS:-$(nproc)}
+export OMP_NUM_THREADS=$((JOBS - 1))
 
-fetch_sources
-add_kernel_patches
+# fakeroot: сборка идёт не от root, а apk при установке пакетов в rootfs
+# пытается выставить владельца 0:0. В окружении без capabilities (WSL2,
+# песочница) реальный chown()/lchown() возвращает EINVAL вместо привычного
+# EPERM, и libfakeroot пробрасывает эту ошибку наружу: apk считает, что
+# «failed to preserve …: owner», копит 505 таких ошибок и package/install
+# падает с exit 99. FAKEROOTDONTTRYCHOWN=1 заставляет fakeroot не дёргать
+# реальный syscall, а только эмулировать владельца — это его штатный режим
+# для non-root. Проверено: до фикса — 6569 строк «failed to preserve» и
+# Error 99, после — ноль и «OK: 64.9 MiB in 512 packages».
+export FAKEROOTDONTTRYCHOWN=1
 
-cd openwrt
-bash ../mtk-openwrt-feeds/autobuild/unified/autobuild.sh "$PROFILE" prepare
+# Скачивание исходников: первым зеркалом идёт sources.cdn.openwrt.org
+# (download.pl берёт DOWNLOAD_MIRROR раньше URL из Makefile), а CURL_OPTIONS
+# обрывает соединения, которые отдают меньше 20 КБ/с дольше минуты: в этой сети
+# апстрим-зеркала (sourceware, infraroot, savannah) иногда висят на сотнях байт
+# в секунду, и без обрыва скачивание 641 МиБ занимает часы.
+export DOWNLOAD_MIRROR="${DOWNLOAD_MIRROR:-https://sources.cdn.openwrt.org}"
+export CURL_OPTIONS="${CURL_OPTIONS:---speed-limit 20000 --speed-time 60}"
 
-[ "$VARIANT" = standard ] && add_wifi_patches
-board_tree
-add_packages
-add_files
-board_packages
+# ccache: держим вне сборочных деревьев (иначе его стирает полный сброс),
+# 20 GiB — с запасом под повторные сборки 4/8 ГБ и оба объёма RAM (при 10G
+# кэш переполнялся, доля промахов доходила до ~69 %). Основной каталог —
+# $HOME/.ccache; если HOME недоступен на запись (песочница, чужой HOME),
+# откатываемся на .agent/ccache (он в .gitignore).
+export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
+export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-20G}"
+command -v ccache >/dev/null ||
+	{ echo "ошибка: ccache не найден (apt install ccache)" >&2; exit 1; }
+if ! mkdir -p "$CCACHE_DIR" 2>/dev/null || [ ! -w "$CCACHE_DIR" ]; then
+	echo "==> внимание: $CCACHE_DIR недоступен на запись — кэш в $REPO/.agent/ccache" >&2
+	export CCACHE_DIR="$REPO/.agent/ccache"
+	mkdir -p "$CCACHE_DIR"
+fi
 
-./scripts/feeds update -a
-./scripts/feeds install -a
+# Логи: файл с датой/временем в .agent/logs + ссылка build-latest.log.
+LOG_DIR="$REPO/.agent/logs"
+LOG_FILE="$LOG_DIR/build-$BOARD-$VARIANT-$(date +%Y%m%d-%H%M%S).log"
+mkdir -p "$LOG_DIR"
+ln -sfn "$(basename "$LOG_FILE")" "$LOG_DIR/build-latest.log"
 
-board_after_feeds
-add_after_feeds
+# Краткая статистика ccache: видно, растёт ли кэш и сколько попаданий.
+ccache_stats() {
+	ccache -s 2>/dev/null |
+		grep -E 'Cacheable calls|Hits:|Misses:|Cache size|Stats updated' || true
+}
 
-\cp "$REPO/boards/$BOARD/configs/$VARIANT.config" .config
-make defconfig
-add_config
-board_config
+main() {
+	load_pins "$REPO/pins.conf"
 
-bash ../mtk-openwrt-feeds/autobuild/unified/autobuild.sh "$PROFILE" build
+	if [ "$INC" = 1 ]; then
+		echo "==> $BOARD/$VARIANT: инкрементально (--inc), сброс только при смене пина"
+	else
+		echo "==> $BOARD/$VARIANT: полный сброс деревьев"
+	fi
+	echo "==> лог: $LOG_FILE"
+	# Фактические параметры параллелизма: nproc учитывает OMP_NUM_THREADS,
+	# поэтому «ядер» и «nproc» здесь могут отличаться — автоборка считает от nproc.
+	echo "==> параллелизм: ядер=$(getconf _NPROCESSORS_ONLN), JOBS=$JOBS," \
+		"OMP_NUM_THREADS=$OMP_NUM_THREADS, autobuild получит -j$(($(nproc) + 1))"
+	echo "==> ccache: DIR=$CCACHE_DIR, MAXSIZE=$CCACHE_MAXSIZE"
+
+	if [ "$INC" = 1 ]; then
+		fetch_sources_inc
+	else
+		fetch_sources
+	fi
+	add_kernel_patches
+
+	cd openwrt
+
+	if [ "$INC" = 1 ]; then
+		mkdir -p "$INCR_STATE"
+		# Если входные данные (наши файлы, HEAD деревьев, набор фидов) не
+		# менялись с прошлой успешной сборки и образы на месте — делать нечего.
+		fp=$(build_fingerprint)
+		if [ -f "$INCR_STATE/fingerprint" ] &&
+			[ "$(cat "$INCR_STATE/fingerprint")" = "$fp" ] && images_present; then
+			echo "==> нечего делать: входные данные не менялись (${fp:0:12})"
+			echo "    для принудительной сборки удалите $INCR_STATE/fingerprint"
+			echo "    или запустите ./build.sh $BOARD $VARIANT без --inc"
+			return 0
+		fi
+		echo "==> --inc: входные данные изменились (${fp:0:12}), пересобираем"
+
+		# Дерево не сбрасывалось — сначала убираем результаты прошлой сборки.
+		# `clean` (а не `fullclean`) сохраняет filetime-кэш .ab/keep: prepare
+		# вернёт неизменённым файлам старые mtime, и make пересоберёт только
+		# затронутое.
+		echo "==> autobuild.sh $PROFILE clean (filetime-кэш .ab/keep сохраняется)"
+		bash ../mtk-openwrt-feeds/autobuild/unified/autobuild.sh "$PROFILE" clean
+	fi
+
+	echo "==> autobuild.sh $PROFILE prepare"
+	bash ../mtk-openwrt-feeds/autobuild/unified/autobuild.sh "$PROFILE" prepare
+
+	board_tree
+	add_files
+
+	./scripts/feeds update -a
+	feeds_install_maybe
+
+	add_after_feeds
+
+	# .config: всегда перезаписываем и гоняем make defconfig. Попытка пропускать
+	# это при неизменном конфиге (t22) оказалась небезопасной: без defconfig
+	# ядро получает «NEW»-символы и падает на syncconfig
+	# («NVMe multipath support (NVME_MULTIPATH) [N/y/?] (NEW)»). Выигрыш ~1 мин
+	# не стоит риска, поэтому defconfig выполняется как раньше.
+	cfg_fp=$(config_input_fingerprint "$REPO/boards/$BOARD/configs/$VARIANT.config")
+	cfg_marker="$INCR_STATE/config.applied"
+	\cp "$REPO/boards/$BOARD/configs/$VARIANT.config" .config
+	if ! make defconfig; then
+		echo "==> defconfig упал — инвалидируем маркер фидов и ставим фиды заново"
+		feeds_forget_installed
+		feeds_install_now
+		\cp "$REPO/boards/$BOARD/configs/$VARIANT.config" .config
+		make defconfig
+	fi
+
+	# Проверка, что пропуск feeds install не «потерял» пакеты: сравниваем
+	# набор отсутствующих с прошлым; если он вырос — переставляем фиды.
+	missing=$(missing_config_packages "$REPO/boards/$BOARD/configs/$VARIANT.config")
+	missing_prev=$(cat "$INCR_STATE/config.missing" 2>/dev/null || true)
+	if [ "$missing" != "$missing_prev" ] && [ -f "$INCR_STATE/feeds.installed" ]; then
+		echo "==> defconfig: набор отсутствующих пакетов изменился — переставляем фиды"
+		feeds_forget_installed
+		feeds_install_now
+		\cp "$REPO/boards/$BOARD/configs/$VARIANT.config" .config
+		make defconfig
+		missing=$(missing_config_packages "$REPO/boards/$BOARD/configs/$VARIANT.config")
+	fi
+	mkdir -p "$INCR_STATE"
+	printf '%s\n' "$missing" >"$INCR_STATE/config.missing"
+	if [ -n "$missing" ]; then
+		echo "==> .config: пакеты из board-конфига отсутствуют ($(printf '%s\n' "$missing" | wc -l)):"
+		printf '%s\n' "$missing" | sed 's/^/    - /'
+	fi
+
+	add_config
+	printf '%s\n' "$cfg_fp" >"$cfg_marker"
+	# Аудит: ccache/DEVEL должны попасть в .config, иначе кэш не включится.
+	grep -E '^CONFIG_(DEVEL|CCACHE|CCACHE_DIR)=' .config || true
+	echo "==> ccache до сборки:"
+	ccache_stats
+
+	echo "==> autobuild.sh $PROFILE build (-j$JOBS)"
+	bash ../mtk-openwrt-feeds/autobuild/unified/autobuild.sh "$PROFILE" build
+
+	echo "==> ccache после сборки:"
+	ccache_stats
+
+	# Отпечаток успешной сборки: следующий --inc без изменений сразу скажет
+	# «нечего делать».
+	mkdir -p "$INCR_STATE"
+	build_fingerprint >"$INCR_STATE/fingerprint"
+	echo "==> отпечаток сборки: $(cat "$INCR_STATE/fingerprint")"
+	echo "==> готово, образы: openwrt/bin/targets/mediatek/filogic"
+}
+
+main "$@" 2>&1 | tee -a "$LOG_FILE"

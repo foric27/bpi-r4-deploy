@@ -1,9 +1,9 @@
 #!/bin/sh
-# install-nvme.sh - BPI-R4 NVMe install script
-# Run from NAND rescue system
+# install-nvme.sh - установка OpenWrt на NVMe (BPI-R4).
+# Запускать из аварийной системы в NAND.
 
 NVME_DEV="/dev/nvme0n1"
-GH_USER="woziwrt"
+GH_USER="foric27"
 GH_REPO="bpi-r4-deploy"
 RED='\033[0;31m'
 YELLOW='\033[1;33m'
@@ -16,31 +16,19 @@ printf "  BPI-R4 NVMe Installer\n"
 printf "=================================================\n"
 printf "\n"
 
-# || 0. Variant selection |||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 0. Выбор варианта платы |||||||||||||||||||||||||||||||||||||||||||||||||||||
 
-printf "Select your board variant:\n"
+printf "Select your board RAM size:\n"
 printf "\n"
-printf "  1) 4GB standard (WiFi)\n"
-printf "  2) 4GB wired (no WiFi)\n"
-printf "  3) 4GB PoE (WiFi)\n"
-printf "  4) 4GB PoE wired (no WiFi)\n"
-printf "  5) 8GB standard (WiFi)\n"
-printf "  6) 8GB wired (no WiFi)\n"
-printf "  7) 8GB PoE (WiFi)\n"
-printf "  8) 8GB PoE wired (no WiFi)\n"
+printf "  1) 4GB wired (no WiFi)\n"
+printf "  2) 8GB wired (no WiFi)\n"
 printf "\n"
-printf "Enter choice [1-8]: "
+printf "Enter choice [1-2]: "
 read VARIANT
 
 case "$VARIANT" in
-    1) GH_TAG="release-4gb-standard";        ITB_NAME="bpi-r4.itb";     IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-nvme-img.bin" ;;
-    2) GH_TAG="release-4gb-wired";           ITB_NAME="bpi-r4.itb";     IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-nvme-img.bin" ;;
-    3) GH_TAG="release-4gb-poe";             ITB_NAME="bpi-r4-poe.itb"; IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-nvme-img.bin" ;;
-    4) GH_TAG="release-4gb-poe-wired";       ITB_NAME="bpi-r4-poe.itb"; IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-nvme-img.bin" ;;
-    5) GH_TAG="release-8gb-standard";        ITB_NAME="bpi-r4.itb";     IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-8gb-nvme-img.bin" ;;
-    6) GH_TAG="release-8gb-wired";           ITB_NAME="bpi-r4.itb";     IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-8gb-nvme-img.bin" ;;
-    7) GH_TAG="release-8gb-poe";             ITB_NAME="bpi-r4-poe.itb"; IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-8gb-nvme-img.bin" ;;
-    8) GH_TAG="release-8gb-poe-wired";       ITB_NAME="bpi-r4-poe.itb"; IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-8gb-nvme-img.bin" ;;
+    1) GH_TAG="release-4gb-wired";  ITB_NAME="bpi-r4.itb"; IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-nvme-img.bin" ;;
+    2) GH_TAG="release-8gb-wired";  ITB_NAME="bpi-r4.itb"; IMG_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-8gb-nvme-img.bin" ;;
     *)
         printf "\n${RED}ERROR: Invalid choice!${NC}\n\n"
         exit 1
@@ -54,7 +42,7 @@ printf "\n"
 printf "  Selected: %s\n" "$GH_TAG"
 printf "\n"
 
-# || 1. Check boot media |||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 1. Проверка носителя |||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 1/7 ] Checking boot media...\n"
 
@@ -66,7 +54,7 @@ fi
 
 printf "        OK -- running from NAND rescue\n\n"
 
-# || 2. NVMe device check ||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 2. Проверка устройства NVMe ||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 2/7 ] Checking NVMe device...\n"
 
@@ -78,7 +66,7 @@ fi
 
 printf "        OK -- found %s\n\n" "$NVME_DEV"
 
-# || 3. SMART health check ||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 3. Проверка здоровья диска (SMART) ||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 3/7 ] Checking disk health (SMART)...\n\n"
 
@@ -164,7 +152,7 @@ if [ -z "$SMART_SKIP" ]; then
     fi
 fi
 
-# || 4. File source ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 4. Источник файла ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 4/7 ] File source...\n\n"
 printf "  [1] Download from GitHub (default)\n"
@@ -188,7 +176,7 @@ case "$USE_LOCAL" in
         ;;
     *)
         printf "\n  Use default release or your own fork?\n"
-        printf "  [1] Default (woziwrt/bpi-r4-deploy)\n"
+        printf "  [1] Default (foric27/bpi-r4-deploy)\n"
         printf "  [2] My fork (same repo name, different username)\n\n"
         printf "  Select [1/2]: "
         read USE_FORK
@@ -208,7 +196,7 @@ case "$USE_LOCAL" in
         printf "        URL: %s\n\n" "$BASE_URL"
 
         printf "[ 5/7 ] Network check...\n\n"
-        printf "        INFO: Internet required (~150 MB download)\n"
+        printf "        INFO: Internet required (~595 MB download: itb + image)\n"
         printf "        Is ethernet connected? [yes/no]: "
         read NET_CONFIRM
 
@@ -252,7 +240,7 @@ case "$USE_LOCAL" in
         ;;
 esac
 
-# || 6. Write image |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 6. Запись образа |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 6/7 ] Writing image...\n\n"
 printf "${RED}  WARNING: This will ERASE ALL DATA on %s.${NC}\n\n" "$NVME_DEV"
@@ -276,7 +264,13 @@ fi
 
 printf "        Wiping disk (stale GPT + fs signatures)...\n"
 sgdisk --zap-all "$NVME_DEV" 2>/dev/null || true
-wipefs -a "$NVME_DEV" 2>/dev/null || true
+# wipefs чистит подписи ФС/RAID; если утилиты нет или она не сработала —
+# предупреждаем и продолжаем: диск всё равно чистится sgdisk + dd.
+if command -v wipefs >/dev/null 2>&1; then
+    wipefs -a "$NVME_DEV" || printf "        WARNING: wipefs failed, continuing\n"
+else
+    printf "        WARNING: wipefs not found, continuing\n"
+fi
 dd if=/dev/zero of="$NVME_DEV" bs=1M count=100 conv=fsync
 sync
 printf "        OK -- disk wiped\n\n"
@@ -290,10 +284,11 @@ partprobe "$NVME_DEV" 2>/dev/null
 sleep 2
 printf "        OK\n\n"
 
-# p2 (production) = 16 GiB (raw FIT + f2fs overlay = system root); the bulk of
-# the disk goes to p3 (data, ext4, LABEL=data) as an upgrade-safe store. 16GiB
-# is generous for a router+docker root yet a tiny fraction of an NVMe. The f2fs
-# overlay is formatted on first boot to fill p2. [16GiB = 33554432 sectors]
+# p2 (production) = 16 ГиБ (raw FIT + оверлей f2fs = корень системы); остальное
+# место диска уходит в p3 (data, ext4, LABEL=data) — хранилище, не теряемое при
+# обновлении. 16 ГиБ с запасом хватает корню роутера и занимает малую часть NVMe.
+# Оверлей f2fs форматируется на первом запуске и заполняет p2.
+# [16 ГиБ = 33554432 секторов]
 printf "        Repartitioning (p1=256MB, p2=16GiB, p3=data)...\n"
 sgdisk -d 1 -d 2 /dev/nvme0n1
 sgdisk -n 1:2048:526335     -t 1:8300 -c 1:boot       /dev/nvme0n1
@@ -333,7 +328,7 @@ printf "        OK -- p3 data partition created\n\n"
 
 rm -f "$ITB" "$IMG"
 
-# || 7. Finalize |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 7. Завершение |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 7/7 ] Finalizing...\n\n"
 

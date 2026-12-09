@@ -1,697 +1,550 @@
-# OpenWrt + UniFi Stack for Banana Pi BPI-R4 & BPI-R4 Pro 8X
+# OpenWrt для Banana Pi BPI-R4 — проводные сборки 4 и 8 ГБ
 
-Run **OpenWrt** on Banana Pi BPI-R4 and **BPI-R4 Pro 8X** (MT7988A, Wi-Fi 7) with an optional **UniFi Protect + UniFi Network Application** stack — a cost-effective alternative to the Ubiquiti UNVR + Cloud Gateway combo.
+OpenWrt 25.12 (менеджер пакетов `apk`) с ядром Linux **6.12.119** для платы
+**Banana Pi BPI-R4** (MediaTek MT7988A). Собираются только проводные варианты —
+под 4 и 8 ГБ RAM: маршрутизатор/коммутатор с двумя портами SFP+ 10G, без Wi-Fi,
+PoE/2.5G, модемов и серверных стеков.
 
-Ready-made images are in [Releases](https://github.com/woziwrt/bpi-r4-deploy/releases); the installer scripts download them for you. Everything is built on GitHub — no Linux machine needed, not even to build your own fork.
+Сборка — одна команда (`./build.sh bpi-r4 wired`), установка — с microSD через
+временную систему в NAND на eMMC или NVMe.
 
-> **Tested hardware:** Banana Pi R4 rev 1.0 (4GB) · Banana Pi R4 rev 1.1 (8GB) · Banana Pi R4 Pro 8X · UniFi G5 Flex camera · UniFi U7-LR WiFi 7 AP
-
----
-
-## Contents
-
-- [Quick start: which image do I need?](#quick-start-which-image-do-i-need)
-- [What is in the image](#what-is-in-the-image)
-- [DIP switch reference](#dip-switch-reference)
-- [Part A — BPI-R4: Install](#part-a--bpi-r4-install)
-- [Part B — BPI-R4: UniFi stack](#part-b--bpi-r4-unifi-stack)
-- [Part C — BPI-R4 Pro 8X: Install](#part-c--bpi-r4-pro-8x-install)
-- [Part D — BPI-R4 Pro 8X: UniFi stack](#part-d--bpi-r4-pro-8x-unifi-stack)
-- [Part L — BPI-R4 Lite](#part-l--bpi-r4-lite)
-- [Updating](#updating)
-- [Part E — Fork and customize](#part-e--fork-and-customize)
-- [NVMe partition layout](#nvme-partition-layout)
-- [Hardware notes](#hardware-notes)
-- [Known behaviors](#known-behaviors)
-- [Reporting a problem](#reporting-a-problem)
+> **Статус.** **Проверено на железе 2026-12-08:** образ wired **8 ГБ** запущен на
+> BPI-R4 8 ГБ и работает. Детальный чек-лист (оба SFP+, `iperf3`, LED, USB-A,
+> NVMe SMART) не документировался. Образ **4 ГБ** на железе не проверялся; время
+> загрузки не измерялось.
 
 ---
 
-## Quick start: which image do I need?
+## Содержание
 
-**Standard** = with the on-board/PCIe Wi-Fi 7 card. **Wired** = without Wi-Fi (smaller image, for a router or a UniFi server with a separate AP).
+- [Что собирается](#что-собирается)
+- [Сервисы и порты](#сервисы-и-порты)
+- [Чего в образе нет](#чего-в-образе-нет)
+- [Совместимость](#совместимость)
+- [Как это устроено](#как-это-устроено)
+- [DIP-переключатели SW3](#dip-переключатели-sw3)
+- [Установка из релизов](#установка-из-релизов)
+- [Установка вручную (локально)](#установка-вручную-локально)
+- [Обновление (sysupgrade)](#обновление-sysupgrade)
+- [Раскладка NVMe](#раскладка-nvme)
+- [Восстановление](#восстановление)
+- [Сборка](#сборка)
+- [Публикация релизов](#публикация-релизов)
+- [Структура репозитория](#структура-репозитория)
+- [Известные поведения и ограничения](#известные-поведения-и-ограничения)
+- [Проверка после установки](#проверка-после-установки)
+- [Отчёты об ошибках](#отчёты-об-ошибках)
 
-### BPI-R4
+---
 
-| Your board | Wi-Fi | Release |
+## Что собирается
+
+| Объём RAM | Тег релиза | Образы |
 |---|---|---|
-| 4 GB | ✅ | `release-4gb-standard` |
-| 4 GB | ❌ | `release-4gb-wired` |
-| 4 GB with 2.5GE PoE port | ✅ | `release-4gb-poe` |
-| 4 GB with 2.5GE PoE port | ❌ | `release-4gb-poe-wired` |
-| 8 GB | ✅ | `release-8gb-standard` |
-| 8 GB | ❌ | `release-8gb-wired` |
-| 8 GB with 2.5GE PoE port | ✅ | `release-8gb-poe` |
-| 8 GB with 2.5GE PoE port | ❌ | `release-8gb-poe-wired` |
-| 8 GB, UniFi server | ❌ | `release-8gb-wired-unifi` (installed by `install-nvme-unifi.sh`, see [Part B](#part-b--bpi-r4-unifi-stack)) |
-| 8 GB PoE, UniFi server | ❌ | `release-8gb-poe-wired-unifi` (same) |
+| 4 ГБ | `release-4gb-wired` | `…-sdcard.img.gz`, `…-nand-snand-img.bin`, `…-emmc-img.bin`, `…-nvme-img.bin`, `bpi-r4.itb` |
+| 8 ГБ | `release-8gb-wired` | те же файлы с `-8gb-` в имени (SD, eMMC, NVMe) и `…-nand-8gb-snand-img.bin` |
 
-> ⚠️ **The UniFi stack needs 8 GB RAM and an NVMe SSD.** UniFi Network + Protect exhaust 4 GB of RAM.
+Полные имена файлов — в разделе
+[Установка вручную (локально)](#установка-вручную-локально) и в самих
+установщиках. В релиз также попадают `sha256sums` и `config.buildinfo` (точная
+конфигурация сборки).
 
-### BPI-R4 Pro 8X
+Размеры образов этой сборки — по фактическим файлам в
+`openwrt/bin/targets/mediatek/filogic/`:
 
-| Wi-Fi | Release |
+| Файл | Размер |
 |---|---|
-| ✅ | `release-pro-8x-standard` |
-| ❌ | `release-pro-8x-wired` |
+| `…-squashfs-sysupgrade.itb`: обычный / `nand-` / `nand-8gb-` / `8gb-` | 24 117 850 / 24 117 865 / 24 117 877 / 24 117 896 Б (23,0 МиБ) |
+| `…-sdcard.img.gz` / `…-8gb-sdcard.img.gz` | 26 070 708 / 26 071 701 Б (24,86 МиБ) |
+| `…-emmc-img.bin` (4 и 8 ГБ) | 91 226 116 Б (87,0 МиБ) |
+| `…-nvme-img.bin` (4 и 8 ГБ) | 560 988 164 Б (535,0 МиБ) |
+| `…-nand-snand-img.bin` (4 и 8 ГБ) | 28 573 696 Б (27,25 МиБ) |
 
-Pro 8X images do **not** work on the BPI-R4 and the other way round.
+`snand-img.bin` — 27,25 МиБ, то есть **≤ 128 МиБ** SPI-NAND платы; образ
+содержит `bootconf=config-mt7988a-bananapi-bpi-r4` и `boot_nvme`. У eMMC-, NVMe-
+и snand-образов размер для 4 и 8 ГБ совпадает, но файлы разные: внутри другой
+BL2/FIP и FIT (см. `boards/bpi-r4/filogic.mk`); `.itb` и SD-образ отличаются и
+размером.
 
-### What a release contains
+В образе **391 пакет**; точный состав — в манифесте сборки
+`openwrt-mediatek-filogic.manifest`.
 
-| File | Used for |
+Что внутри:
+
+- OpenWrt 25.12 (`apk`), ядро Linux **6.12.119**, поверх — фид MediaTek MTK SDK
+  (Ethernet, SFP, 10G-PHY, патчи ядра).
+- Сеть: два порта **SFP+ 10G** (медь и оптика, 10G/1G), три 1G-порта LAN и WAN
+  на встроенном коммутаторе, **PPPoE** для WAN, **IPv6** (`odhcpd-ipv6only`,
+  `odhcp6c`), межсетевой экран на **nftables** (`firewall4`).
+- Файловые системы: **ext4** (разделы, которые создают установщики) и **F2FS**
+  (оверлей `rootfs_data`). Носители: microSD, SPI-NAND (система-установщик),
+  eMMC, NVMe.
+- SMB-сервер (`ksmbd-server`), QoS через **SQM/cake** (`sqm-scripts`,
+  `luci-app-sqm`), веб-интерфейс **LuCI** с русскими переводами.
+- Для диагностики и эксплуатации: `ethtool-full`, `iperf3`, `tcpdump`, `curl`,
+  `htop`, `ip-full`, `lsblk`, `pciutils`, `usbutils`, `sgdisk`, `parted`,
+  `mmc-utils`, `smartmontools`, `ksmbd-server`, `sqm-scripts`, `irqbalance`,
+  `luci-app-ttyd`, `e2fsprogs`, `mkf2fs`, `f2fsck`.
+- TF-A: штатные `trusted-firmware-a-*-comb` и три пакета `-comb-4bg`, которые
+  включает `add_config` (из них собираются образы 8 ГБ); свой `filogic.mk` с
+  устройствами `bananapi_bpi-r4`, `-8gb`, `-nand`, `-nand-8gb`.
+
+## Сервисы и порты
+
+Всё ниже — состояние **после первой загрузки**: так настраивают скрипты
+`boards/bpi-r4/files/etc/uci-defaults/` (в образе `/etc/uci-defaults/`).
+
+- **LuCI** — штатный `uhttpd` на **HTTP 8888 / HTTPS 8443**
+  (`91-uhttpd-port`): нестандартные порты, чтобы не занимать 80/443;
+  `redirect_https` выключен, `http://192.168.1.1:8888` открывается без
+  сертификата. Доступ из LAN, со стороны WAN порты закрыты штатным firewall.
+  SSH (`dropbear`) — стандартный порт 22, тоже только из LAN.
+- **DNS/DHCP — `dnsmasq-full`**, а не базовый `dnsmasq`: включены DNSSEC,
+  DHCPv6, `nftset`, учёт conntrack, `auth`, TFTP; `ipset` и `dnscrypt` выключены.
+  Базовый `dnsmasq` в конфиге явно `is not set` — иначе два варианта
+  конфликтовали бы файлами в rootfs. IPv6-стек — `odhcpd-ipv6only` и `odhcp6c`.
+- **QoS** — SQM/cake (`sqm-scripts` + `luci-app-sqm`) с полным `tc`
+  (`tc-full`, а не `tc-tiny`); по умолчанию SQM выключен (`enabled 0`). Второго
+  шейпера в образе нет — см. [Чего в образе нет](#чего-в-образе-нет).
+- **NTP** (`92-time-ntp`): часовой пояс `MSK-3` / `Europe/Moscow`, клиент
+  `sysntpd` включён, сервер времени для LAN тоже (`enable_server=1`, интерфейс
+  `lan` — это bridge `br-lan`); серверы `0.ru.pool.ntp.org`,
+  `1.ru.pool.ntp.org`, `ntp1.vniiftri.ru`. NTP от DHCP провайдера не
+  подмешивается (`use_dhcp=0`).
+- **LLDP** (`lldpd` + `luci-app-lldpd`, `90-lldp-snmp-mdns`): опрос `loopback`,
+  `lan`, `wan`; `lldp_location='address country RU'`; включены LLDP, CDP, FDP,
+  SONMP, EDP. Данные LLDP отдаются и по SNMP через AgentX
+  (`/var/run/agentx.sock`).
+- **SNMP** (`snmpd-nossl` + `luci-app-snmpd`, утилиты `snmp-utils-nossl`):
+  SNMPv1/v2c/v3 (USM), слушает UDP 161 по IPv4 и IPv6. Community по умолчанию:
+  `public` — только чтение, `private` — запись **лишь с localhost**.
+  `sysLocation='BPI-R4 router'`, `sysContact='admin@bpi-r4.local'`,
+  `sysName='bpi-r4'`. Сборка **без TLS** — вынужденная: `lldpd` с интеграцией
+  SNMP требует `libnetsnmp-nossl`, а `snmpd-ssl` — `libnetsnmp-ssl`, и эти
+  библиотеки конфликтуют, поэтому стоят `snmpd-nossl` и `snmp-utils-nossl`.
+  **Смените community (`public`/`private`) и `sysContact`** — значения по
+  умолчанию годятся только для закрытой сети.
+- **mDNS** (`avahi-nodbus-daemon`, без D-Bus): только `br-lan`
+  (`allow-interfaces=br-lan`), reflector выключен. LuCI-интерфейса нет —
+  настройка в `/etc/avahi/avahi-daemon.conf`.
+- **irqbalance** (`89-irqbalance`): `enabled=1`, `interval=10`,
+  `deepestcache=2`; IRQ 221–224 (eth_rx0..3) и 229 (eth_tx) исключены — их
+  привязывает MTK-скрипт `/sbin/smp.sh`, иначе службы перетягивали бы их друг у
+  друга.
+- **Аппаратное ускорение** (`88-hw-offload`): `flow_offloading=1` +
+  `flow_offloading_hw=1` — nftables flowtable уходит в **mainline PPE**
+  (`mtk_ppe_offload`, в ядре `CONFIG_NET_MEDIATEK_SOC=y`). MTK-драйвера
+  `mtkhnat` в образе нет (`CONFIG_NET_MEDIATEK_HNAT` не выставлен) — ускорение
+  идёт штатным путём, через mainline PPE. **Ограничение:** offload обходит
+  qdisc, поэтому при включённом HW-offload SQM не шейпит — включать нужно одно
+  из двух. По умолчанию SQM выключен (`enabled 0`), так что «из коробки»
+  конфликта нет.
+- **BusyBox — стандартный**: `CONFIG_BUSYBOX_CUSTOM` не включён, набор апплетов
+  дефолтный; `telnet`, `telnetd`, `tftp`, `mpstat`, `vconfig` в образе нет.
+
+## Чего в образе нет
+
+- **Wi-Fi**: драйверов и пакетов Wi-Fi (`mt76`, `mac80211`) нет, беспроводных
+  интерфейсов в системе нет. Модули `wpad-basic-mbedtls` и `hostapd-common`
+  могут собираться (`=m`), но в образ не устанавливаются.
+- **PoE/2.5G**: устройств `*-poe*`, пакетов Airoha/2.5G-PHY и PoE-скриптов нет.
+- **Модем**: `modemdata`, `sms-tool`, `luci-app-modemdata`,
+  `luci-app-sms-tool-js`, `luci-app-lite-watchdog`, `uqmi`/`umbim`/`mbim` — не
+  входят.
+- **UniFi, Docker, Tailscale, Zerotier** — ни образами, ни скриптами, ни
+  пакетами.
+- **MultiWAN** (`mwan3`), **DDNS** (`ddns-scripts`), **принт-сервер**
+  (`p910nd`, `kmod-usb-printer`) — не входят.
+- **VPN**: IPsec (`strongswan` с модулями, `swanmon`), PPTP/L2TP (`pptpd`,
+  `xl2tpd`), WireGuard (`wireguard-tools`, `luci-proto-wireguard`) — не входят.
+  **PPPoE для WAN при этом остаётся**: `ppp`, `ppp-mod-pppoe`, `kmod-pppoe`,
+  `luci-proto-ppp`; также остаётся `relayd` (`luci-proto-relay`).
+- **Дополнительные сервисы**: `adblock`, `minidlna` (DLNA), `omcproxy`
+  (multicast-прокси), `attendedsysupgrade` (обновление «на устройстве»,
+  `rpcd-mod-rpcsys`) — не входят.
+- **Btrfs** — сознательное ограничение: поддерживаются только **ext4** и
+  **F2FS**. На самой плате Btrfs-раздел ни создать (`btrfs-progs` нет), ни
+  смонтировать (`kmod-fs-btrfs` нет).
+- **Второй QoS-шейпер** (`qos-scripts`, `luci-app-qos`): QoS только через
+  SQM/cake — один шейпер на систему.
+- **Избыточные библиотеки и прошивки**: `ipset`, `libiio` и mDNS-цепочка
+  варианта с D-Bus (`avahi-dbus-daemon`, `dbus`), кластер binutils/elfutils
+  (`libdw`, `libbfd`, `libopcodes`, `libctf`), а также пакеты с прошивками PHY
+  (`aqr10g-phy-firmware`, `as2xxxx-firmware`) — эти прошивки уже вкомпилированы
+  в ядро через `CONFIG_EXTRA_FIRMWARE`.
+- **BPI-R4 Pro 8X и BPI-R4 Lite**: образы собираются только для BPI-R4.
+
+---
+
+## Совместимость
+
+- Плата: **Banana Pi BPI-R4** (MT7988A), ревизия 1.0/1.1, 4 или 8 ГБ DDR4.
+- **4 и 8 ГБ — разные образы**: BL2 собирается отдельно под каждый объём (разные
+  профили DDR4), установщик спрашивает объём RAM. Взаимозаменяемость не
+  проверялась — берите образ строго под свою плату.
+- Порты (по умолчанию в OpenWrt): LAN — `lan1`, `lan2`, `lan3`, `sfp-lan`;
+  WAN — `wan`, `sfp-wan`. Два порта SFP+ (10G) годятся и в LAN, и в WAN.
+- MAC-адрес WAN — MAC `eth0` + 1 (штатное правило target `filogic`).
+
+> **Имя репозитория менять нельзя.** Установщики и workflow зашиты на имя
+> `bpi-r4-deploy`: форк должен называться так же (`<ваш-логин>/bpi-r4-deploy`),
+> иначе автозагрузка образов из релизов не найдёт файлы.
+
+---
+
+## Как это устроено
+
+| Компонент | Роль в системе |
 |---|---|
-| `…-sdcard.img.gz` | microSD card — flash with Etcher, boots on its own ([Step 1](#step-1--flash-the-sd-card)) |
-| `…-snand-img.bin` | NAND installer system, written by `install-nand.sh` |
-| `…-emmc-img.bin` | eMMC, written by `install-emmc.sh` |
-| `…-nvme-img.bin` + `bpi-r4*.itb` | NVMe, written by `install-nvme.sh` |
-| `bpi-r4*.itb` | firmware update with `sysupgrade` ([Updating](#updating)) |
-| `sha256sums`, `config.buildinfo` | checksums and the exact build configuration |
+| MT7988A (4× Cortex-A73 — по документации Banana Pi) | CPU, ядро Linux 6.12, NAT/маршрутизация |
+| Встроенный коммутатор MT7530 (DSA) | порты `lan1`–`lan3` и `wan` (1G), VLAN, мост `br-lan` |
+| Два SFP+ (USXGMII) | `sfp-lan` и `sfp-wan`: 10G или 1G модули, медь или оптика |
+| NVMe (PCIe) | система и раздел данных `/data` |
+| eMMC (8 ГБ по документации платы) / SPI-NAND 128 МиБ | альтернативные носители системы; NAND — система-установщик |
+| USB 3.0 Type-A | `kmod-usb3` в образе; фактическое состояние порта не проверено |
 
-You normally download only the SD image by hand; the installers fetch the rest.
-
----
-
-## What is in the image
-
-- OpenWrt 25.12 with Linux 6.12, plus the MediaTek MT7988A feed (Ethernet, SFP, 10G PHYs).
-- The MediaTek Wi-Fi 7 stack (mt76, mac80211, hostapd) in the standard variants.
-- LuCI, Docker, modem tools (`sms-tool`, LuCI apps for modem data, SMS and a connection watchdog) and, in the standard variants, `luci-app-wifimgr`.
-
-The exact upstream revisions are in [`pins.conf`](pins.conf); every image is built from those.
-
-After installation the router is at **`192.168.1.1`**, user `root`, **no password** — set one first (LuCI → System → Administration, or `passwd`).
+Корневая система одна и та же для SD, eMMC, NAND и NVMe в пределах своего объёма
+RAM; носитель выбирается при загрузке (DIP/SW3 и окружение U-Boot), а раскладку
+создают установщики.
 
 ---
 
-## DIP switch reference
+## DIP-переключатели SW3
 
-| Boot medium | A | B |
-|-------------|---|---|
-| SD card     | 1 | 1 |
-| NAND        | 0 | 1 |
-| eMMC        | 1 | 0 |
+Положение переключателя **SW3** (два переключателя, A и B) выбирает носитель, с
+которого стартует плата:
 
-> **NVMe boot** is controlled by the U-Boot environment, not by the DIP switch. After `install-nvme.sh` the board boots from NVMe automatically — the DIP stays at **NAND** (A=0, B=1) and is never changed again.
-
-NAND and eMMC are fully working permanent options. NVMe is recommended for larger storage and is required for the UniFi stack.
-
----
-
-## Part A — BPI-R4: Install
-
-The SD card is a **full, self-contained OpenWrt system**. It boots on its own and
-ships the installer scripts in `/root/install-dir/`. From there you write a small
-installer system to NAND, and the NAND system installs eMMC or NVMe.
-
-> **Why go through NAND?** eMMC and the SD card share the same MMC controller, so
-> eMMC cannot be written while you are booted from SD. Installing eMMC (and, for a
-> consistent flow, NVMe) is therefore always done from the NAND system.
-
-If you only want to try OpenWrt, Step 1 is enough — run it from the SD card.
-
-### Step 1 — Flash the SD card
-
-1. In [Releases](https://github.com/woziwrt/bpi-r4-deploy/releases) open the release for your board
-   ([which one?](#quick-start-which-image-do-i-need)) and download its **SD image**, for example:
-
-   | RAM | Release | SD image |
-   |---|---|---|
-   | 4 GB | `release-4gb-standard` | `openwrt-mediatek-filogic-bananapi_bpi-r4-sdcard.img.gz` |
-   | 8 GB | `release-8gb-standard` | `openwrt-mediatek-filogic-bananapi_bpi-r4-8gb-sdcard.img.gz` |
-
-   PoE boards use the `release-*-poe` releases and the `…-poe-…-sdcard.img.gz` image.
-
-2. Flash it to a microSD card with [Balena Etcher](https://etcher.balena.io/).
-3. Insert the SD card, set DIP **A=1, B=1** (SD boot) and power on.
-4. Connect via SSH: `ssh root@192.168.1.1` (no password).
-
----
-
-### Step 2 — Write the NAND installer system
-
-Connect the WAN cable and run from the SD card:
-
-```
-/root/install-dir/install-nand.sh
-```
-
-Select your **RAM (4 GB or 8 GB)**, then the file source — download from GitHub (default) or a local file in `/tmp`.
-The NAND system always gets the **wired** image (`release-*-wired`): it is only the installer for eMMC/NVMe, and the Wi-Fi image does not fit
-the 128 MB NAND next to its overlay, so it hangs at boot (#43). In local mode, put the wired `…-snand-img.bin` into `/tmp` — not the standard one.
-The board is detected from the running system: a **2.5GE PoE** board (booted from the PoE SD image) gets the PoE NAND image, with the PoE U-Boot.
-
-> ⚠️ **PoE boards:** we do not own a PoE board. A user tested the SD, NAND and NVMe images on a BPI-R4 2.5GE board
-> ([#58](https://github.com/woziwrt/bpi-r4-deploy/issues/58)). There `fw_printenv`/`fw_setenv` cannot reach the U-Boot
-> environment, so some Ethernet MAC addresses change on every boot and `install-nvme.sh` prints
-> `fw_setenv failed -- set nvme_boot manually` (the board keeps booting from NAND until you set `nvme_boot` in the U-Boot console).
-> NVMe boot from the PoE NAND U-Boot needs a build that includes [#60](https://github.com/woziwrt/bpi-r4-deploy/pull/60)
-> (773e4ee); the PoE releases published before it have no `nvme` command in U-Boot. #58 has the details and a possible fix.
-
-After the script finishes:
-
-1. Power off.
-2. Set DIP **A=0, B=1** (NAND boot) and power on.
-3. Connect via SSH: `ssh root@192.168.1.1`.
-
-You are now on the NAND system, which installs eMMC and NVMe below.
-
----
-
-### Step 3 — Install OpenWrt to NVMe
-
-> Run this **from the NAND system** (DIP A=0, B=1).
-
-> ⚠️ **Want both NVMe and eMMC?** Run `install-emmc.sh` **before** `install-nvme.sh`. After the NVMe installation the board always boots from NVMe.
-
-> For the **UniFi stack** use `install-nvme-unifi.sh` instead — see [Part B](#part-b--bpi-r4-unifi-stack).
-
-Connect the WAN cable and run:
-
-```
-/root/install-dir/install-nvme.sh
-```
-
-Select your board variant (1–8). The script checks the NVMe health, downloads the images (~150 MB), **erases the whole NVMe**, writes OpenWrt and reboots into it.
-
----
-
-### Step 3 alternative — Install to eMMC
-
-> Run this **from the NAND system** (DIP A=0, B=1). eMMC shares its controller
-> with the SD card, so it cannot be written from the SD system.
-
-```
-/root/install-dir/install-emmc.sh
-```
-
-Select your board variant (1–8). After the installation set DIP **A=1, B=0** (eMMC boot) and power on.
-
----
-
-## Part B — BPI-R4: UniFi stack
-
-### What you need
-
-- BPI-R4 **8 GB RAM** (rev 1.2+ recommended, see [Hardware notes](#hardware-notes))
-- NVMe SSD, minimum 500 GB (1 TB recommended for continuous recording)
-- UniFi camera (G5 Flex tested) · UniFi AP (U7-LR WiFi 7 tested)
-- A [Ubiquiti account](https://account.ui.com) (optional — only for Remote Access)
-
-When everything is set up:
-
-| Service | Address |
-|---------|---------|
-| UniFi Protect | `https://192.168.1.1` |
-| UniFi Network Application | `https://192.168.1.2:8443` |
-| LuCI | `http://192.168.1.1:8081` |
-
----
-
-### Step 1 — Install the UniFi NVMe system
-
-Do [Part A](#part-a--bpi-r4-install) Steps 1–2, then from the NAND system, with the WAN cable connected:
-
-```
-/root/install-dir/install-nvme-unifi.sh
-```
-
-1. Select **1** (8 GB wired UniFi) or **2** (8 GB PoE wired UniFi).
-2. Select the disk profile: **1** for a production disk (1 TB+, 30 GB data partition) or **2** for a small test disk (128 GB, 15 GB data partition). The rest of the disk is for recordings.
-
-The script erases the whole NVMe, installs OpenWrt, puts the UniFi setup scripts on the data partition and reboots.
-
----
-
-### Step 2 — Set up UniFi Protect
-
-> ⚠️ **Run this from an SSH terminal, not from the LuCI terminal (ttyd).** The script changes the firewall and moves LuCI to another port, which cuts a ttyd session.
-
-```
-cd /mnt/nvme0n1p3
-sh unifi-setup.sh
-```
-
-When asked, choose **[1] Download** — the script downloads the Protect Docker image (~660 MB) and loads it.
-
-> ⚠️ When prompted, **disconnect the WAN cable** before pressing Enter.
-
----
-
-### Step 3 — First-time Protect configuration
-
-1. Open `https://192.168.1.1`.
-2. Accept the SSL warning (self-signed certificate).
-3. **Other Configuration Options → Local Network → Set Up Console Offline**.
-4. Enter a console name, set a password, click **Finish**.
-
-**Immediately disable auto-updates: Settings → Control Plane → Updates.** An automatic Protect update can break the stack.
-
----
-
-### Step 4 — Set up the UniFi Network Application
-
-Reconnect the WAN cable, then:
-
-```
-cd /mnt/nvme0n1p3
-sh unifi-network-setup.sh
-```
-
----
-
-### Step 5 — First-time Network Application configuration
-
-1. Open `https://192.168.1.2:8443`.
-2. Complete the setup wizard.
-3. **Settings → System** — disable auto-updates.
-
----
-
-### Adding a camera
-
-1. Connect the camera to a LAN port and power it on.
-2. Hardware reset (hold the reset button until the LED changes).
-3. Protect dashboard → **Devices** — the camera appears for adoption.
-
----
-
-### Adopting an Access Point
-
-After a factory reset the AP finds the Network Application through DNS (`unifi` → `192.168.1.2`). It appears as "Pending adoption" within a minute.
-
-If auto-discovery fails (older AP firmware):
-
-```
-ssh ubnt@<AP_IP> "/usr/bin/syswrapper.sh set-inform http://192.168.1.2:8080/inform"
-```
-
-`<AP_IP>` is shown in LuCI (`http://192.168.1.1:8081`) → Network → DHCP Leases. Default AP credentials: `ubnt` / `ubnt`.
-
----
-
-## Part C — BPI-R4 Pro 8X: Install
-
-The BPI-R4 Pro 8X has a different NAND layout and device trees than the standard BPI-R4. **Pro 8X images are not compatible with the standard BPI-R4 and vice versa.**
-
-### What you need
-
-- BPI-R4 Pro 8X board
-- **NVMe SSD in slot CN14 (M-key), minimum 512 GB** — tested with Patriot P300 512 GB. CN15 and CN18 are B-key slots for LTE modems, not for NVMe.
-- microSD card (temporary, for the installation only)
-- For WAN and LAN: SFP or SFP copper modules are recommended
-
----
-
-### Step 1 — Flash the SD card
-
-1. In [Releases](https://github.com/woziwrt/bpi-r4-deploy/releases) open **release-pro-8x-standard** (Wi-Fi) or **release-pro-8x-wired** and download
-   `openwrt-mediatek-filogic-bananapi_bpi-r4-pro-8x-sdcard.img.gz`.
-2. Flash it to a microSD card with [Balena Etcher](https://etcher.balena.io/).
-3. Insert the SD card, set DIP **A=1, B=1** (SD boot) and power on.
-4. Connect via SSH: `ssh root@192.168.1.1` (no password).
-
----
-
-### Step 2 — Install the NAND system
-
-Connect the WAN cable, then run:
-
-```
-/root/install-dir/install-nand.sh
-```
-
-Select **1** (standard, Wi-Fi 7) or **2** (wired). After the script finishes:
-
-1. Power off.
-2. Set DIP **A=0, B=1** (NAND boot) and power on.
-3. Connect via SSH: `ssh root@192.168.1.1`.
-
----
-
-### Step 3 — Optional: Install to eMMC
-
-> ⚠️ **Run this before `install-nvme.sh`.** After the NVMe installation the board always boots from NVMe.
-
-```
-/root/install-dir/install-emmc.sh
-```
-
-Select **1** (Pro 8X Wi-Fi) or **2** (Pro 8X wired).
-
-After the installation set DIP **A=1, B=0** (eMMC boot) to use eMMC, or keep DIP at A=0, B=1 and continue with the NVMe install.
-
----
-
-### Step 4 — Install OpenWrt to NVMe
-
-> For the **UniFi stack** use `install-nvme-unifi.sh` instead — see [Part D](#part-d--bpi-r4-pro-8x-unifi-stack).
-
-From the NAND system, connect the WAN cable and run:
-
-```
-/root/install-dir/install-nvme.sh
-```
-
-Select **1** (Pro 8X Wi-Fi) or **2** (Pro 8X wired).
-
-The script checks the NVMe health, downloads the images (~150 MB), **erases the whole NVMe**, writes OpenWrt and reboots.
-
-**After the reboot the router runs from NVMe.** The DIP stays at A=0, B=1 for good — this is correct.
-
----
-
-### Switching between NAND and NVMe
-
-```
-boot-nand    # switch to NAND on next reboot
-boot-nvme    # switch back to NVMe on next reboot (run it on the NAND system)
-```
-
----
-
-## Part D — BPI-R4 Pro 8X: UniFi stack
-
-The Pro 8X wired variant is well suited for the UniFi stack — 8 GB RAM, NVMe storage and no on-board Wi-Fi.
-
-### What you need
-
-- BPI-R4 Pro 8X (wired variant recommended)
-- NVMe SSD in slot CN14, **minimum 512 GB** (1 TB recommended for continuous recording)
-- UniFi camera (G5 Flex tested) · UniFi AP (U7-LR WiFi 7 tested)
-- A [Ubiquiti account](https://account.ui.com) (optional — only for Remote Access)
-
-When everything is set up:
-
-| Service | Address |
-|---------|---------|
-| UniFi Protect | `https://192.168.1.1` |
-| UniFi Network Application | `https://192.168.1.2:8443` |
-| LuCI | `http://192.168.1.1:8081` |
-
-### Steps
-
-1. Do [Part C](#part-c--bpi-r4-pro-8x-install) Steps 1–2, then from the NAND system, with the WAN cable connected:
-   ```
-   /root/install-dir/install-nvme-unifi.sh
-   ```
-   Select **1** (Pro 8X Wi-Fi) or **2** (Pro 8X wired), then the disk profile (**1** production 1 TB+, **2** test 128 GB).
-2. Set up Protect (SSH terminal only, not ttyd): `sh /mnt/nvme0n1p3/unifi-setup.sh` — choose **[1] Download**, and **disconnect the WAN cable** when prompted.
-3. First-time Protect configuration — same as [Part B Step 3](#step-3--first-time-protect-configuration). Disable auto-updates in **Settings → General → Auto Update**.
-4. Reconnect the WAN cable and set up the Network Application: `sh /mnt/nvme0n1p3/unifi-network-setup.sh`
-5. Open `https://192.168.1.2:8443`, complete the wizard, disable auto-updates in **Settings → System**.
-
-Cameras and access points are adopted as in Part B — see [Adding a camera](#adding-a-camera) and [Adopting an Access Point](#adopting-an-access-point).
-
----
-
-## Part L — BPI-R4 Lite
-
-The **BPI-R4 Lite** (MT7987A, 256 MB SPI-NAND, eMMC, BE14 Wi-Fi 7 card) is a different SoC from the BPI-R4 and has its own release, **`release-lite`** (Wi-Fi). BPI-R4 and Pro 8X images do not work on the Lite and the other way round. There is one Lite release for every board: it also runs as a wired router when the Wi-Fi card is not fitted, and it fits the 256 MB NAND. Tested on the 2 GB board. It is built like our other boards, on upstream OpenWrt with the MediaTek SDK (for the Wi-Fi 7 stack), with a few fixes listed [below](#what-our-lite-images-change).
-
-> **Tested hardware:** BPI-R4 Lite with the BE14 card, SD → NAND → eMMC.
-
-### Lite boot switch (SW3)
-
-| Boot medium | SW3 | |
+| Носитель | SW3-A | SW3-B |
 |---|---|---|
-| SD card | `0000` | |
-| NAND | `1001` | D=1 puts the shared SD/eMMC controller on the eMMC, so an inserted SD card is ignored |
-| eMMC | `1101` | |
+| microSD | 1 | 1 |
+| NAND (система-установщик) | 0 | 1 |
+| eMMC | 1 | 0 |
+| NVMe | 0 | 1 (как NAND) |
 
-Read the switches as A B C D. **C** chooses the SPI flash (0 = NAND, 1 = NOR — the Lite carries NAND), **D** chooses the MMC device (0 = SD card, 1 = eMMC).
-
-**Console:** the USB-C port marked DEBUG is a USB serial adapter on the board — any USB cable, 115200 8N1 (on a Mac `/dev/cu.usbmodem*`). You do not need it for the steps below, but it shows the U-Boot menu and every boot message.
-
-### Release files
-
-| File | Used for |
-|---|---|
-| `…-bpi-r4-lite-sdcard.img.gz` | microSD card — flash with Etcher, boots on its own |
-| `…-bpi-r4-lite-snand-img.bin` | NAND, written by `install-nand.sh` (BL2 + UBI: U-Boot, its environment, the system) |
-| `…-bpi-r4-lite-emmc-img.bin` | eMMC, written by `install-emmc.sh` |
-| `…-bpi-r4-lite-squashfs-sysupgrade.itb` | firmware update with `sysupgrade` |
-| `…-preloader.bin`, `…-bl31-uboot.fip` | the bootloaders on their own (U-Boot menu / TFTP recovery) |
-
-### Step 1 — SD card
-
-1. From [`release-lite`](https://github.com/woziwrt/bpi-r4-deploy/releases/tag/release-lite) download `openwrt-mediatek-filogic-bananapi_bpi-r4-lite-sdcard.img.gz` and flash it with [Balena Etcher](https://etcher.balena.io/).
-2. Insert the card, set SW3 to **`0000`**, power on.
-3. Connect the **WAN** port to your network (for the downloads) and a PC to a LAN port: `ssh root@192.168.1.1` (no password).
-
-### Step 2 — NAND
-
-```
-/root/install-dir/install-nand.sh
-```
-
-It writes BL2 and the UBI partition; the factory NAND content is replaced. Then power off, set SW3 to **`1001`** and power on.
-
-The NAND system is a complete system with Wi-Fi (the Lite NAND is 256 MB), so you can stop here.
-
-
-### Step 3 — Optional: eMMC
-
-From the NAND system (SW3 `1001`):
-
-```
-/root/install-dir/install-emmc.sh
-```
-
-Then power off, set SW3 to **`1101`** and power on.
-
-### Updating
-
-LuCI → System → Backup / Flash Firmware with `…-bpi-r4-lite-squashfs-sysupgrade.itb`, or `sysupgrade /tmp/<file>.itb`. Settings are kept on SD, NAND and eMMC.
-
-### What our Lite images change
-
-Fixes found on real hardware. The first two come from the MediaTek SDK, which replaces upstream OpenWrt's Lite device tree with MediaTek's own; plain upstream OpenWrt does not have them:
-
-- **Ethernet without a `factory` volume.** The MediaTek SDK device tree takes the Ethernet MAC addresses and the Wi-Fi calibration from a `factory` volume in the NAND UBI, and U-Boot adds that NAND part of the device tree also when booting from SD or eMMC. The boards come without that data (the factory NAND area and the EEPROM are empty), so on any NAND but the factory one the volume is missing: the Ethernet driver waits forever — no LAN, no WAN — and the Wi-Fi driver (mt7996e) crashes in its error path. Our device tree reads nothing from it, as on the BPI-R4, and Wi-Fi uses the driver's default calibration. The LAN and WAN MAC addresses come from the chip ID in the SoC eFuse instead (locally administered, WAN = LAN + 1), so a board keeps the same addresses on SD, NAND and eMMC and after every installation.
-- **Ports.** The default network config names the ports of upstream OpenWrt's device tree (`lan1`–`lan4`, `sfp-lan`, `wan`); the MediaTek SDK one has `lan0`–`lan3`, `sfp0` and the WAN port as `eth1`. Without the fix `lan0` and `sfp0` are not in the LAN bridge and WAN never comes up (`/etc/uci-defaults/97-lite-network`).
-- **Boot after a kernel crash.** OpenWrt's U-Boot for the Lite then boots only a recovery image, which the NAND does not carry, and stops at its prompt; ours falls through to the normal boot.
-- **Writable NAND BL2**, so that `install-nand.sh` can replace the factory BL2 from Linux (kernel DTS patch in `boards/bpi-r4-lite/patches/target/`).
-- **Install scripts** `install-nand.sh` and `install-emmc.sh`, as for the BPI-R4.
-- `snand-img.bin` and `emmc-img.bin` whole-medium images, checked byte by byte against their parts in CI (`boards/bpi-r4-lite/check-images.py`).
-
-> ⚠️ **SW3 = 0000 boots from SD with the NAND attached.** Linux then attaches the NAND as UBI. On a new board this can replace the factory NAND content even before you run `install-nand.sh`. The boards we have seen carried no MAC addresses or Wi-Fi calibration there.
-
-### Lite SFP port: 1G or 2.5G modules only
-
-The Lite's SFP port (`sfp0`) sits behind the built-in switch and talks to a module at **2.5 Gbit/s at most** (2500base-x, 1000base-x, SGMII). **10G modules do not work there, not even on a 1G cable**: a 10G copper module speaks only 10GBASE-R to the router, whatever speed its cable runs at, and the Lite cannot (the BPI-R4 and the Pro 8X can, so the same modules work on them).
-
-Tested on 3 Dec 2026, all three refused (`no common interface modes` / `PHY has no common interfaces`): OEM `SFP-10G-T` rev A (Realtek, no PHY access), OEM `SFP+-T` rev 1, OEM `SFP-10G-T` rev 1 (Aquantia AQR113C – the chip could do 2500base-x, but the module sets it to 10GBASE-R only).
-
-For copper use a **2.5GBASE-T** module (usually Realtek RTL8221B, 2500base-x to the router) or a **1000BASE-T** one; for fibre a 1G or 2.5G module.
+- **NVMe выбирается не переключателем, а окружением U-Boot.** `install-nvme.sh`
+  из NAND-системы выполняет `fw_setenv nvme_boot 1`; U-Boot NAND-образа проверяет
+  только **наличие** переменной `nvme_boot` (`env exists nvme_boot`) и грузит
+  `/bpi-r4.itb` с первого раздела NVMe. Поэтому после установки на NVMe DIP
+  остаётся в положении NAND (A=0, B=1) — переключать его для загрузки с NVMe не
+  нужно.
+- Позиции A/B — из установщиков (`install-nand.sh`, `install-emmc.sh`). В
+  device tree переключатель не описан: носитель определяется bootstrap-пинами
+  SoC при сбросе, а не узлом DTS.
 
 ---
 
-## Updating
+## Установка из релизов
 
-Update a running system with the release's `.itb` file (`bpi-r4.itb`, `bpi-r4-poe.itb` or `bpi-r4-pro-8x.itb`):
+Установщики сами скачивают образы с GitHub, нужен интернет на WAN-порту.
 
-- **LuCI** → System → Backup / Flash Firmware → *Flash image*, keep settings ticked, or
-- **SSH:** copy the file to `/tmp` and run `sysupgrade /tmp/bpi-r4.itb`.
+Объём загрузки: eMMC-образ 91 226 116 Б (87,0 МиБ, 91,2 МБ); для NVMe — ядро
+24 117 850 Б (23,0 МиБ) плюс образ 560 988 164 Б (535,0 МиБ), итого
+585 106 014 Б (558,0 МиБ, 585,1 МБ). Строки в установщиках (`~96 MB download` в
+`install-emmc.sh` и `~595 MB download: itb + image` в `install-nvme.sh`) —
+**оценка сверху**, а не размер файлов. Точные размеры — в разделе
+[Что собирается](#что-собирается).
 
-What survives depends on where the system runs:
+1. Скачать SD-образ под свой объём RAM (`…-sdcard.img.gz` / `…-8gb-sdcard.img.gz`)
+   из релиза и записать на microSD (Balena Etcher или `dd`).
+2. Вставить карту, поставить **SW3 A=1, B=1** (SD), включить плату.
+3. Подключиться: `ssh root@192.168.1.1` (пароль пустой — задайте свой: `passwd`).
+4. `/root/install-dir/install-nand.sh` — выбрать объём RAM, источник «1» (GitHub).
+5. Выключить, поставить **SW3 A=0, B=1** (NAND), включить.
+6. Из NAND-системы: `/root/install-dir/install-nvme.sh` (или `install-emmc.sh`) —
+   выбрать объём RAM, источник «1» (GitHub).
+7. Плата перезагрузится в установленную систему. Для NVMe DIP остаётся NAND.
 
-| Installed on | Settings | Data partitions |
-|---|---|---|
-| SD card, eMMC, NAND | kept (standard OpenWrt upgrade) | — |
-| NVMe | **not kept** — back to defaults | `p3` (and `p4` on UniFi installs) untouched |
-
-On NVMe the upgrade script writes the new firmware but does not carry the settings over, even with *keep settings* ticked. So before upgrading an NVMe install, save your settings (*System → Backup / Flash Firmware → Generate archive*) and restore that archive after the upgrade.
-
-This table comes from reading the upgrade scripts, not from a test on every board. If your result differs, please open an issue.
-
-> ⚠️ **Do not re-run `install-nvme.sh`, `install-nvme-unifi.sh` or `install-emmc.sh` to update.** They are installers: they erase the whole disk, data partitions included.
+> Если нужны и eMMC, и NVMe — сначала `install-emmc.sh`, потом `install-nvme.sh`:
+> после установки на NVMe плата всегда грузится с NVMe.
 
 ---
 
-## Part E — Fork and customize
+## Установка вручную (локально)
 
-Fork this repository to build your own releases.
+Все образы можно передать вручную через `/tmp` — установщики умеют брать файлы
+оттуда (пункт «2» в выборе источника). Интернет на плате при этом не нужен.
 
-1. Fork on GitHub. **Keep the name `bpi-r4-deploy`** — the installers expect it.
-2. **Settings → Actions → General** → set **Workflow permissions** to **Read and write**.
-3. **Actions** → pick the workflow for your board → **Run workflow** from `main`:
-   - **BPI-R4** — *Build BPI-R4 Deploy*, variant **standard** or **wired**
-   - **BPI-R4 Pro 8X** — *Build BPI-R4 Pro 8X*, variant **Pro-8X-wifi** or **Pro-8X-wired**
-   - **BPI-R4 Lite** — *Build BPI-R4 Lite* (release `release-lite`)
-   - Tick **publish** to turn the build into releases. Unticked, the images are only kept for 14 days as a workflow artifact (handy for testing).
-4. After about 2–3 hours the releases appear in your fork.
-
-In your fork the builds only start with **Run workflow** (a push builds nothing there; our Lite branch push trigger is for us).
-
-**Where to change what** (`<board>` = `bpi-r4`, `bpi-r4-pro-8x` or `bpi-r4-lite`):
-
-| You want to change | Put it in |
-|---|---|
-| packages in the image | `boards/<board>/configs/<variant>.config` – e.g. `CONFIG_PACKAGE_tcpdump=y` |
-| a file in the image | `boards/<board>/files/` – mirrors `/` of the image (`files/etc/…` ends up in `/etc/…`) |
-| a setting made on the first boot (LEDs, network, hostname …) | a small shell script in `boards/<board>/files/etc/uci-defaults/` |
-| the hardware description (which LED or port is which) | the device tree patches in `boards/<board>/patches/target/` |
-
-Example – an LED that shows WAN traffic, as `boards/<board>/files/etc/uci-defaults/98-my-leds`
-(take the LED name from `ls /sys/class/leds` on your board, and the WAN port from `uci get network.wan.device`):
+### Шаг 0. Собрать образы
 
 ```sh
-#!/bin/sh
-uci -q batch <<'EOF'
-set system.myled=led
-set system.myled.name='WAN traffic'
-set system.myled.sysfs='<your LED name>'
-set system.myled.trigger='netdev'
-set system.myled.dev='eth1'
-set system.myled.mode='link tx rx'
-commit system
-EOF
-exit 0
-```
-
-Build it once with **publish unticked**, try the image from the workflow artifact on an SD card, and only then run it again with **publish** ticked.
-
-To install from your fork, choose **"My fork"** when an installer asks where to download from and enter your GitHub username.
-The Pro 8X `install-nand.sh`, `install-emmc.sh` and `install-nvme.sh` do not ask yet — change `GH_USER` at the top of those scripts in your fork.
-
-### Repository layout
-
-Both boards are built by one script:
-
-```
-./build.sh <bpi-r4|bpi-r4-pro-8x|bpi-r4-lite> <standard|wired>
-```
-
-| Path | What it holds |
-|------|---------------|
-| `pins.conf` | Every upstream revision: OpenWrt, MediaTek feed, mt76/mac80211/hostapd/iw/wifi-scripts |
-| `build.sh` | The build, step by step |
-| `scripts/common.sh` | Build steps shared by both boards |
-| `common/` | Patches, packages and image files both boards use |
-| `boards/<board>/board.sh` | What only that board does |
-| `boards/<board>/` | Its patches, `filogic.mk`, U-Boot/TF-A Makefiles, image files (`files/`, installers in `files/root/install-dir/`), `configs/<variant>.config`, UniFi scripts (`unifi/`) |
-
-To change what is in the image, edit `boards/<board>/configs/<variant>.config`; to add files to the image, put them under `common/files/` (both boards) or `boards/<board>/files/`.
-
-### Building locally
-
-`build.sh` clones OpenWrt and the MediaTek feed itself at the commits in `pins.conf`
-(a variable set in the environment wins, e.g. `MTK_COMMIT=<sha>`). On Ubuntu 22.04
-with the [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem):
-
-```
-git clone https://github.com/woziwrt/bpi-r4-deploy
+git clone <URL репозитория> bpi-r4-deploy
 cd bpi-r4-deploy
-./build.sh bpi-r4-pro-8x standard
+./build.sh bpi-r4 wired          # полный сброс деревьев + сборка (нужен Linux)
 ```
 
-The images end up in `openwrt/bin/targets/mediatek/filogic/`.
-
-Each run resets and cleans the source checkouts. Local changes in `openwrt` and `mtk-openwrt-feeds` are discarded.
-Downloaded source archives in `openwrt/dl/` are kept and reused on subsequent runs.
-
----
-
-## Architecture
-
-| Component | Role |
-|-----------|------|
-| BPI-R4 / Pro 8X | Routing, firewall, Docker runtime, NVMe storage |
-| UniFi Protect | Camera management ([dciancu](https://github.com/dciancu/unifi-protect-unvr-docker-arm64) Docker image) |
-| UniFi Network Application | Wi-Fi management (linuxserver Docker image) |
-| UniFi AP | Professional Wi-Fi (U7-LR WiFi 7 tested) |
-
----
-
-## NVMe partition layout
-
-`install-nvme.sh`:
-
-| Partition | Size | Purpose |
-|-----------|------|---------|
-| p1 | 256 MB | Boot (kernel) |
-| p2 | 16 GB | System (firmware + settings) |
-| p3 | rest of the disk | Data (`/mnt/nvme0n1p3`, ext4) |
-
-`install-nvme-unifi.sh`:
-
-| Partition | Size | Purpose |
-|-----------|------|---------|
-| p1 | 256 MB | Boot (kernel) |
-| p2 | 512 MB | System (firmware + settings) |
-| p3 | 30 GB (15 GB on the test profile) | Data: UniFi setup, Docker, Network Application |
-| p4 | rest of the disk | UniFi Protect recordings (`/mnt/nvme0n1p4`) |
-
----
-
-## Hardware notes
-
-### BPI-R4 rev 1.0 known issues
-
-| Issue | Details |
-|-------|---------|
-| NVMe + SFP conflict | Some NVMe disks pull down the I2C bus, disabling the SFP ports |
-| Affected disks | Chinese OEM NVMe drives (e.g. generic 128 GB) |
-| Not affected | Samsung EVO series |
-| Fixed in | Rev 1.2+ |
-
-For new builds, a **BPI-R4 8 GB RAM rev 1.2+** is recommended.
-
----
-
-## Known behaviors
-
-### Boot time
-
-- ~1 min — router reachable via SSH and LuCI
-- ~3 min — UniFi Protect available
-- ~8–10 min — UniFi Network Application fully initialized
-
-### WAN reconnect
-
-When WAN goes down and comes back up, the hotplug handler (`99-docker-nft`) restores the Docker nftables rules automatically — no reboot needed.
-
-### NAND first boot — UBI messages
-
-On the very first boot into the NAND system, U-Boot may print messages like:
+Образы появятся в `openwrt/bin/targets/mediatek/filogic/`. Имена для 4 ГБ:
 
 ```
-UBI: Bad EC magic in block XXXX
+openwrt-mediatek-filogic-bananapi_bpi-r4-sdcard.img.gz
+openwrt-mediatek-filogic-bananapi_bpi-r4-nand-snand-img.bin
+openwrt-mediatek-filogic-bananapi_bpi-r4-emmc-img.bin
+openwrt-mediatek-filogic-bananapi_bpi-r4-nvme-img.bin
+openwrt-mediatek-filogic-bananapi_bpi-r4-squashfs-sysupgrade.itb   # это и есть bpi-r4.itb
 ```
 
-This is normal — U-Boot is initializing the NAND flash. The messages disappear on later boots.
+Для 8 ГБ — те же имена с `-8gb` (`…-bananapi_bpi-r4-8gb-sdcard.img.gz`,
+`…-8gb-emmc-img.bin`, `…-8gb-nvme-img.bin`) и `…-nand-8gb-snand-img.bin`.
 
-### GitHub runner disk space
+### Шаг 1. SD-карта
 
-If a build fails with a disk-related error, re-run the workflow — runners with enough space are usually available shortly.
+Записать SD-образ (проверьте имя устройства — `dd` стирает диск без вопросов):
+
+```sh
+gzip -dc openwrt-mediatek-filogic-bananapi_bpi-r4-sdcard.img.gz \
+  | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
+```
+
+Вставить карту, **SW3 A=1, B=1**, включить, подключиться: `ssh root@192.168.1.1`.
+
+### Шаг 2. Система-установщик в NAND
+
+```sh
+scp openwrt-mediatek-filogic-bananapi_bpi-r4-nand-snand-img.bin root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
+/root/install-dir/install-nand.sh     # объём RAM → «2» (локальный файл из /tmp)
+```
+
+Для 8 ГБ — файл `…-nand-8gb-snand-img.bin`. После записи: выключить,
+**SW3 A=0, B=1** (NAND), включить, снова `ssh root@192.168.1.1`.
+
+### Шаг 3. eMMC или NVMe из NAND-системы
+
+NVMe — нужны два файла (ядро и образ раскладки):
+
+```sh
+scp openwrt-mediatek-filogic-bananapi_bpi-r4-squashfs-sysupgrade.itb root@192.168.1.1:/tmp/bpi-r4.itb
+scp openwrt-mediatek-filogic-bananapi_bpi-r4-nvme-img.bin root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
+/root/install-dir/install-nvme.sh     # объём RAM → «2» (локальные файлы), затем YES
+```
+
+Установщик проверяет NVMe, стирает диск, пишет раскладку (p1/p2/p3), копирует
+`bpi-r4.itb` в p1, включает `nvme_boot` и перезагружает плату.
+
+eMMC — нужен один файл:
+
+```sh
+scp openwrt-mediatek-filogic-bananapi_bpi-r4-emmc-img.bin root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
+/root/install-dir/install-emmc.sh     # объём RAM → «2», затем YES
+```
+
+После установки: выключить, **SW3 A=1, B=0** (eMMC), включить.
+
+> Установщики работают только из нужной системы: `install-nand.sh` — с SD или
+> eMMC (не из NAND), `install-emmc.sh`/`install-nvme.sh` — только из NAND. eMMC
+> делит контроллер с SD, поэтому eMMC нельзя писать, загрузившись с SD.
 
 ---
 
-## Reporting a problem
+## Обновление (sysupgrade)
 
-Please open an [issue](https://github.com/woziwrt/bpi-r4-deploy/issues) with:
+Обновление — файлом `bpi-r4.itb` из релиза (или собранным
+`…-squashfs-sysupgrade.itb`):
 
-1. **Board:** BPI-R4 4 GB / 8 GB / PoE, revision, or BPI-R4 Pro 8X.
-2. **Release** you installed (e.g. `release-8gb-standard`) and its date, or your fork and commit.
-3. **Boot medium:** SD, NAND, eMMC or NVMe.
-4. What you did, what you expected and what happened instead.
-5. The output of `logread` and `dmesg`, or the serial console log if the board does not boot.
+- LuCI → System → Backup / Flash Firmware → Flash image, или
+- по SSH: `sysupgrade /tmp/bpi-r4.itb`.
 
-Problems with images built from a modified fork are hard for us to reproduce — please first check whether the same happens with our release.
+| Где установлено | Настройки | Данные |
+|---|---|---|
+| SD, eMMC | сохраняются штатным sysupgrade | — |
+| NAND | **не сохраняются**: `snand-img.bin` — система-установщик (тома `fip` ~1.2 МиБ и `fit` ~28 МиБ, раздела `rootfs_data` нет), при перезаписи NAND настройки теряются | — |
+| NVMe | **не сохраняются** — система вернётся к умолчаниям | раздел `data` (p3) не трогается |
+
+NAND здесь — только система-установщик: с неё ставятся eMMC и NVMe, а постоянная
+работа идёт с eMMC или NVMe (SD — для установки и восстановления). Настройки
+NAND-системы живут в оверлее FIT и при перезаписи `snand-img.bin` пропадают. На
+железе не проверено.
+
+На NVMe обновление пишет только ядро в p1 и rootfs в p2 (см. `fit.sh`,
+`nvme_do_upgrade`), перенос настроек не делается. Перед обновлением сохраните
+архив настроек (LuCI → System → Backup / Flash Firmware → Generate archive) и
+восстановите его после обновления.
+
+> **Не запускайте `install-nvme.sh` / `install-emmc.sh` для обновления** — это
+> установщики, они стирают диск целиком, включая раздел данных.
 
 ---
 
-<img width="1264" height="1080" alt="UniFi Protect dashboard" src="https://github.com/user-attachments/assets/1483d00f-839a-4ced-b899-6d688e0483a7" />
+## Раскладка NVMe
 
-<img width="1264" height="1080" alt="UniFi Network Application" src="https://github.com/user-attachments/assets/f912c22e-a31c-42e6-8fc7-34e1632a8bc7" />
+`install-nvme.sh` создаёт три раздела:
 
-<img width="1264" height="1080" alt="LuCI dashboard" src="https://github.com/user-attachments/assets/ae709b45-ad2a-44ff-ab7b-73b9d5f1d6d9" />
+| Раздел | Размер | Назначение |
+|---|---|---|
+| p1 `boot` | 256 МиБ | ядро: `bpi-r4.itb` (ext4) |
+| p2 `production` | 16 ГиБ | raw FIT + оверлей f2fs (`rootfs_data`) — корень системы |
+| p3 `data` | остаток диска | ext4 с меткой `data`, монтируется в `/data` |
 
-<img width="1264" height="1080" alt="UniFi camera view" src="https://github.com/user-attachments/assets/b6ce49af-bd91-4a67-87b2-c77ee121f051" />
+`/data` подключается на первой загрузке скриптом `/etc/uci-defaults/96-data-mount`
+(по метке `data`, только если раздел есть — на SD/eMMC/NAND это тихий no-op).
+
+При установке на eMMC раздел `production` растягивается на весь eMMC, а оверлей
+f2fs заполняет его при первой загрузке.
 
 ---
 
-*This project is not affiliated with Ubiquiti Inc. in any way.*
+## Восстановление
 
-*🍌 TEAM WOZIWRT+CLAUDE*
+- **Плата не грузится с NVMe/eMMC**: выключить, поставить **SW3 A=1, B=1** (SD),
+  вставить SD-карту с образом — она грузится независимо от NVMe/eMMC (логика
+  `nvme_boot` есть только в окружении U-Boot NAND-образа). С SD-системы заново
+  записать NAND (`install-nand.sh`), затем eMMC/NVMe. На железе не проверялось.
+- **NAND-система испорчена**: так же с SD перезаписать NAND (`install-nand.sh`).
+- **UART на плате нет** — все логи только по SSH: `dmesg`, `logread`. Если
+  система не поднимается совсем, остаётся SD как единственный путь входа.
+
+---
+
+## Сборка
+
+Требования: Linux (Ubuntu 22.04+), пакеты из официальной инструкции OpenWrt
+(install-buildsystem), **не меньше 60 ГБ свободного места** и **`ccache`** — без
+него `build.sh` падает. Диск: `openwrt/` ≈ 29 ГБ, `openwrt/dl/` ≈ 1.4 ГБ, плюс
+отдельный каталог ccache (`CCACHE_DIR`, по умолчанию `$HOME/.ccache`) с лимитом
+`CCACHE_MAXSIZE` — **20 ГиБ** (10 ГиБ не хватало на два варианта; лимит
+настраивается).
+
+```sh
+git clone <URL репозитория> bpi-r4-deploy
+cd bpi-r4-deploy
+./build.sh bpi-r4 wired          # полный сброс openwrt/ и mtk-openwrt-feeds/ + сборка
+./build.sh bpi-r4 wired --inc    # инкрементально: деревья не сбрасываются
+```
+
+- Ветка одна — `main`.
+- Ревизии OpenWrt и MTK-фида берутся из `pins.conf`; переменная окружения с тем
+  же именем имеет приоритет (`MTK_COMMIT=<sha> ./build.sh …`), но такая сборка
+  уже не считается проверенной.
+- Без `--inc` деревья `openwrt/` и `mtk-openwrt-feeds/` сбрасываются
+  (`git reset --hard` + `git clean -dffx`); сохраняется только `openwrt/dl/`.
+- С `--inc` дерево не трогается, пока его HEAD совпадает с пином; при смене пина
+  оно всё равно сбрасывается полностью (это пишется в лог).
+- Если при `--inc` входные данные не менялись (наши файлы, HEAD деревьев, набор
+  фидов) и образы на месте, сборка ничего не делает: печатает «нечего делать»,
+  стадии пропускаются, код возврата 0. Принудительно — удалить
+  `openwrt/tmp/.build-state/fingerprint` или запустить без `--inc`.
+- `ccache` включён (`CCACHE_DIR=$HOME/.ccache`, `CCACHE_MAXSIZE=20G`). Если
+  `$HOME` недоступен на запись, кэш переносится в служебный каталог внутри
+  репозитория (он исключён из git); фактические значения `build.sh` печатает в
+  лог при старте.
+- Параллелизм — все ядра: `JOBS=$(nproc)`, MTK autobuild считает
+  `-j$((nproc+1))`, поэтому `build.sh` экспортирует `OMP_NUM_THREADS=JOBS-1` и
+  получает ровно `-jJOBS`. `JOBS` можно понизить окружением:
+  `JOBS=20 ./build.sh bpi-r4 wired`.
+- `FAKEROOTDONTTRYCHOWN=1` выставляет `build.sh`: в окружении без capabilities
+  (WSL2, песочница) иначе `apk` падает на «failed to preserve …: owner».
+- Время: чистая сборка ≈ 76 мин, инкрементальная (`--inc`) ≈ 23 мин.
+- Логи: `build.sh` печатает путь к файлу лога при старте и держит рядом ссылку
+  `build-latest.log`.
+- Готовые образы: `openwrt/bin/targets/mediatek/filogic/`.
+
+Точечная пересборка в готовом дереве:
+
+```sh
+cd openwrt
+make target/linux/clean && make target/linux/compile     # target-патчи
+make package/<имя>/clean && make package/<имя>/compile   # один пакет
+make -j$(nproc)                                          # дособрать всё
+```
+
+---
+
+## Публикация релизов
+
+Сборка и публикация — GitHub Actions, workflow
+`.github/workflows/build-bpi-r4-deploy.yml` (один, только `wired`):
+
+1. Форк на GitHub. **Имя репозитория — `bpi-r4-deploy`.**
+2. Settings → Actions → General → Workflow permissions = **Read and write**.
+3. Actions → *Build BPI-R4 Deploy* → Run workflow (ветка `main`):
+   - `publish` выключен — в артефакт workflow попадают только `*.itb`, SD-образ
+     (`openwrt-*-sdcard.img.gz`) и `config.buildinfo` обоих объёмов (быстрая
+     проверка, хранится 14 дней);
+   - `publish` включён — создаются/заменяются релизы `release-4gb-wired` и
+     `release-8gb-wired`, и в них лежит полный набор (`rel-4gb/*`, `rel-8gb/*`):
+     `bpi-r4.itb`, `sdcard.img.gz`, `emmc-img.bin`, `nvme-img.bin`,
+     `nand-snand-img.bin`, `sha256sums`, `config.buildinfo`.
+4. `openwrt_commit` / `mtk_commit` можно переопределить для пробной сборки; пустые
+   значения — пины из `pins.conf`.
+
+Workflow проверяет, что U-Boot в eMMC-образе грузит конфигурацию
+`config-mt7988a-bananapi-bpi-r4`, а в NAND-образе есть `boot_nvme`; при
+несовпадении сборка падает до публикации.
+
+---
+
+## Структура репозитория
+
+| Путь | Что там |
+|---|---|
+| `pins.conf` | единственный источник ревизий апстрима (OpenWrt + MTK-фид) |
+| `build.sh` | сборка: сброс/инкремент, патчи, конфиг, логи, ccache |
+| `scripts/common.sh` | шаги сборки, общие для всех плат |
+| `common/` | общие патчи (ядро, target, U-Boot), файлы образа |
+| `boards/bpi-r4/` | патчи платы, `filogic.mk`, Makefile TF-A, `files/` (uci-defaults, установщики), `configs/wired.config` |
+| `.github/workflows/build-bpi-r4-deploy.yml` | сборка и публикация релизов |
+| [`RTL8261BE-10G-SFP.md`](RTL8261BE-10G-SFP.md) | медные SFP+ 10G модули на RTL8261BE: патчи и результаты тестов |
+
+Где что менять:
+
+| Задача | Файл |
+|---|---|
+| пакеты в образе | `boards/bpi-r4/configs/wired.config` (`CONFIG_PACKAGE_…=y`) |
+| файл в образе | `boards/bpi-r4/files/` (зеркало `/`) или `common/files/` |
+| настройка при первой загрузке | `boards/bpi-r4/files/etc/uci-defaults/` |
+| описание железа (порты, LED) | `boards/bpi-r4/patches/target/`, `boards/bpi-r4/files/etc/init.d/` |
+| патч ядра | `common/patches/kernel/` или `boards/bpi-r4/patches/…` |
+| ревизии апстрима | `pins.conf` (OpenWrt и MTK-фид двигаются только парой) |
+
+---
+
+## Известные поведения и ограничения
+
+- **Первая загрузка NAND.** U-Boot может напечатать `UBI: Bad EC magic in block
+  XXXX` — это инициализация NAND, на следующих загрузках сообщений нет (по опыту
+  апстрима; на железе не перепроверялось).
+- **Время загрузки не измерялось** — ни для SD, ни для NAND/eMMC/NVMe. Цифры из
+  апстрима (около минуты до SSH/LuCI) получены на его образах и здесь не
+  подтверждены.
+- **USB-A**: в образе есть `kmod-usb3` и `usbutils`, отдельного фикса питания
+  USB-порта нет. Фактическое состояние порта на железе **не проверено**.
+- **SMART в `install-nvme.sh`.** Установщик проверяет здоровье диска через
+  `smartctl`; пакет `smartmontools` входит в образ. Если `smartctl` почему-то
+  недоступен, проверка пропускается с предупреждением «Could not read SMART
+  data» — установка продолжится.
+- **Ревизия 1.0**: по данным апстрима некоторые NVMe-диски тянут шину I2C и
+  отключают SFP-порты; в ревизии 1.2+ исправлено. Для новых сборок
+  рекомендуется 8 ГБ ревизии 1.2+.
+- **SFP+ 10G**: медь работает через модули RTL8261BE/OEM SFP-10G-T с патчами
+  `999-sfp-11`/`999-sfp-22`; подробности и ограничения — в
+  [`RTL8261BE-10G-SFP.md`](RTL8261BE-10G-SFP.md).
+- **GitHub Actions**: если сборка упала на нехватке места, перезапустите
+  workflow — раннер с достаточным диском обычно доступен.
+
+---
+
+## Проверка после установки
+
+Минимум, который стоит прогнать после первой загрузки:
+
+```sh
+ubus call system board            # модель, ядро, RAM
+free -m                           # объём RAM совпадает с образом
+ip -br link; ip -br addr          # lan1..lan3, wan, sfp-lan, sfp-wan
+dmesg | grep -iE 'sfp|nvme|error|fail'
+logread | grep -iE 'error|fail'
+df -h / /data                     # /data есть только при установке на NVMe
+ethtool <sfp-iface>               # скорость линка 10000/1000
+iperf3 -s                         # и проверить с другой машины в обе стороны
+lsusb; lspci                      # USB-A и NVMe видны
+```
+
+---
+
+## Отчёты об ошибках
+
+Issues в этом репозитории отключены. Пишите в issues апстрима
+`woziwrt/bpi-r4-deploy`: с платой и её объёмом RAM, образом/релизом, носителем
+(SD/NAND/eMMC/NVMe), что делали и что получили, а также `dmesg` и `logread`
+(UART на плате нет).

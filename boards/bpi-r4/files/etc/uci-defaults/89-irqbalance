@@ -1,0 +1,20 @@
+#!/bin/sh
+# Распределение прерываний по ядрам. IRQ сетевых очередей (221-224, 229)
+# намеренно исключены: их привязку задаёт MTK-скрипт /sbin/smp.sh (S99),
+# иначе irqbalance и smp.sh перетягивали бы их друг у друга.
+# Номера совпадают с /sbin/smp.sh: eth_rx0..3 = 221..224, eth_tx = 229.
+
+uci -q batch <<-EOF
+	delete irqbalance.irqbalance.banirq
+	set irqbalance.irqbalance.enabled='1'
+	set irqbalance.irqbalance.interval='10'
+	set irqbalance.irqbalance.deepestcache='2'
+	set irqbalance.irqbalance.banned_cpulist=''
+	add_list irqbalance.irqbalance.banirq='221'
+	add_list irqbalance.irqbalance.banirq='222'
+	add_list irqbalance.irqbalance.banirq='223'
+	add_list irqbalance.irqbalance.banirq='224'
+	add_list irqbalance.irqbalance.banirq='229'
+	commit irqbalance
+EOF
+exit 0

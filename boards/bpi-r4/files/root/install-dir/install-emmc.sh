@@ -1,14 +1,13 @@
 #!/bin/sh
-# install-emmc.sh - Install OpenWrt to eMMC
-# Must be run from NAND rescue system only!
+# install-emmc.sh - установка OpenWrt на eMMC.
+# Запускать только из аварийной системы в NAND!
 
 EMMC_DEV="/dev/mmcblk0"
 EMMC_BOOT="/dev/mmcblk0boot0"
-GH_USER="woziwrt"
+GH_USER="foric27"
 GH_REPO="bpi-r4-deploy"
 RED='\033[0;31m'
 GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
 NC='\033[0m'
 
 printf "\n"
@@ -17,31 +16,19 @@ printf "  BPI-R4 eMMC Installer\n"
 printf "=================================================\n"
 printf "\n"
 
-# || 0. Variant selection |||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 0. Выбор варианта платы |||||||||||||||||||||||||||||||||||||||||||||||||
 
-printf "Select your board variant:\n"
+printf "Select your board RAM size:\n"
 printf "\n"
-printf "  1) 4GB standard (WiFi)\n"
-printf "  2) 4GB wired (no WiFi)\n"
-printf "  3) 4GB PoE (WiFi)\n"
-printf "  4) 4GB PoE wired (no WiFi)\n"
-printf "  5) 8GB standard (WiFi)\n"
-printf "  6) 8GB wired (no WiFi)\n"
-printf "  7) 8GB PoE (WiFi)\n"
-printf "  8) 8GB PoE wired (no WiFi)\n"
+printf "  1) 4GB wired (no WiFi)\n"
+printf "  2) 8GB wired (no WiFi)\n"
 printf "\n"
-printf "Enter choice [1-8]: "
+printf "Enter choice [1-2]: "
 read VARIANT
 
 case "$VARIANT" in
-    1) GH_TAG="release-4gb-standard";        EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-emmc-img.bin" ;;
-    2) GH_TAG="release-4gb-wired";           EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-emmc-img.bin" ;;
-    3) GH_TAG="release-4gb-poe";             EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-emmc-img.bin" ;;
-    4) GH_TAG="release-4gb-poe-wired";       EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-emmc-img.bin" ;;
-    5) GH_TAG="release-8gb-standard";        EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-8gb-emmc-img.bin" ;;
-    6) GH_TAG="release-8gb-wired";           EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-8gb-emmc-img.bin" ;;
-    7) GH_TAG="release-8gb-poe";             EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-8gb-emmc-img.bin" ;;
-    8) GH_TAG="release-8gb-poe-wired";       EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-poe-8gb-emmc-img.bin" ;;
+    1) GH_TAG="release-4gb-wired";  EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-emmc-img.bin" ;;
+    2) GH_TAG="release-8gb-wired";  EMMC_NAME="openwrt-mediatek-filogic-bananapi_bpi-r4-8gb-emmc-img.bin" ;;
     *)
         printf "\n${RED}ERROR: Invalid choice!${NC}\n\n"
         exit 1
@@ -54,7 +41,7 @@ printf "\n"
 printf "  Selected: %s\n" "$GH_TAG"
 printf "\n"
 
-# || 1. Check boot media |||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 1. Проверка носителя |||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 1/7 ] Checking boot media...\n"
 
@@ -69,7 +56,7 @@ fi
 printf "        OK -- running from NAND rescue\n"
 printf "\n"
 
-# || 2. Check eMMC device ||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 2. Проверка устройства eMMC ||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 2/7 ] Checking eMMC device...\n"
 
@@ -92,7 +79,7 @@ fi
 printf "        OK -- found %s (eMMC confirmed via %s)\n" "$EMMC_DEV" "$EMMC_BOOT"
 printf "\n"
 
-# || 3. File source ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 3. Источник файла ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 3/7 ] File source...\n"
 printf "\n"
@@ -117,7 +104,7 @@ case "$USE_LOCAL" in
     *)
         printf "\n"
         printf "  Use default release or your own fork?\n"
-        printf "  [1] Default (woziwrt/bpi-r4-deploy)\n"
+        printf "  [1] Default (foric27/bpi-r4-deploy)\n"
         printf "  [2] My fork (same repo name, different username)\n"
         printf "\n"
         printf "  Select [1/2]: "
@@ -137,11 +124,11 @@ case "$USE_LOCAL" in
         EMMC_IMG_URL="https://github.com/${GH_USER}/${GH_REPO}/releases/download/${GH_TAG}/${EMMC_NAME}"
         printf "        URL: %s\n\n" "$EMMC_IMG_URL"
 
-        # || 4. Network check ||||||||||||||||||||||||||||||||||||||||||||||||
+        # || 4. Проверка сети ||||||||||||||||||||||||||||||||||||||||||||||||
 
         printf "[ 4/7 ] Network check...\n"
         printf "\n"
-        printf "        INFO: Internet required (~154 MB download)\n"
+        printf "        INFO: Internet required (~96 MB download)\n"
         printf "        Is ethernet connected? [yes/no]: "
         read NET_CONFIRM
 
@@ -170,7 +157,7 @@ case "$USE_LOCAL" in
         fi
         printf "        OK -- release available\n\n"
 
-        # || 5. Download emmc-img.bin ||||||||||||||||||||||||||||||||||||||||
+        # || 5. Скачивание emmc-img.bin ||||||||||||||||||||||||||||||||||||||||
 
         printf "[ 5/7 ] Downloading %s...\n\n" "$EMMC_NAME"
 
@@ -187,7 +174,7 @@ case "$USE_LOCAL" in
         ;;
 esac
 
-# || 6. Confirm and write ||||||||||||||||||||||||||||||||||||||||||||||||||||
+# || 6. Подтверждение и запись ||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 6/7 ] Writing image...\n"
 printf "\n"
@@ -205,7 +192,13 @@ fi
 printf "\n"
 printf "        Wiping disk (stale GPT + fs signatures)...\n"
 sgdisk --zap-all "$EMMC_DEV" 2>/dev/null || true
-wipefs -a "$EMMC_DEV" 2>/dev/null || true
+# wipefs чистит подписи ФС/RAID; если утилиты нет или она не сработала —
+# предупреждаем и продолжаем: диск всё равно чистится sgdisk + dd.
+if command -v wipefs >/dev/null 2>&1; then
+    wipefs -a "$EMMC_DEV" || printf "        WARNING: wipefs failed, continuing\n"
+else
+    printf "        WARNING: wipefs not found, continuing\n"
+fi
 dd if=/dev/zero of="$EMMC_DEV" bs=1M count=100 conv=fsync
 sync
 printf "        OK -- disk wiped\n\n"
@@ -219,15 +212,15 @@ fi
 sync
 printf "        OK -- image written\n\n"
 
-# Expand 'production' to fill the whole eMMC so the f2fs overlay (rootfs_data)
-# uses the full disk. The image is small (dd), so the backup GPT sits at the
-# image end and the GPT thinks the disk ends early -> sgdisk -e relocates the
-# backup GPT + fixes the header to the REAL disk end first. Size is detected
-# from sysfs at runtime, so this adapts to any eMMC size (4G/8G/Pro/...).
-# The f2fs itself is formatted on first boot to fill the grown region.
+# Расширяем раздел 'production' на весь eMMC, чтобы оверлей f2fs (rootfs_data)
+# занимал весь диск. Образ записывается целиком (dd), поэтому резервная копия GPT
+# остаётся в конце образа и GPT считает, что диск кончается раньше. Сначала
+# sgdisk -e переносит резервную GPT и правит заголовок под РЕАЛЬНЫЙ конец диска
+# (размер берётся из sysfs на ходу, так что подходит любой eMMC).
+# Сам f2fs форматируется на первом запуске и заполняет выросшую область.
 printf "        Expanding production to fill eMMC...\n"
 sgdisk -e "$EMMC_DEV" >/dev/null 2>&1
-DISK_SECTORS=$(cat /sys/class/block/$(basename "$EMMC_DEV")/size)
+DISK_SECTORS=$(cat "/sys/class/block/$(basename "$EMMC_DEV")/size")
 printf "        Real eMMC size: %s sectors (~%s GiB)\n" "$DISK_SECTORS" "$((DISK_SECTORS/2097152))"
 PNUM=$(sgdisk -p "$EMMC_DEV" 2>/dev/null | awk '$NF=="production"{print $1}')
 parted -s "$EMMC_DEV" resizepart "$PNUM" 100%
@@ -240,7 +233,7 @@ dd if="$EMMC_IMG" of="$EMMC_BOOT" bs=512 skip=34 count=512 conv=fsync
 sync
 printf "        OK -- BL2 written\n\n"
 
-# || 7. Set boot partition + cleanup |||||||||||||||||||||||||||||||||||||||||
+# || 7. Загрузочный раздел и уборка |||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 7/7 ] Finalizing...\n"
 

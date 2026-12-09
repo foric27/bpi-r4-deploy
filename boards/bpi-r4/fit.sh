@@ -1,4 +1,6 @@
 export_fitblk_bootdev() {
+	# Определяем, с какого носителя смонтирован корень, по chosen/rootdisk,
+	# и выставляем CI_METHOD/CI_KERNPART/CI_KERNVOLID для апгрейда.
 	[ -e /sys/firmware/devicetree/base/chosen/rootdisk ] || return
 	local rootdisk="$(cat /sys/firmware/devicetree/base/chosen/rootdisk)"
 	local handle bootdev
@@ -49,7 +51,7 @@ export_fitblk_bootdev() {
 nvme_do_upgrade() {
 	local itb="$1"
 
-	# Write kernel to p1 (ext4)
+	# ядро пишем в p1 (ext4), rootfs — в p2 (raw FIT)
 	mkdir -p /mnt/nvme_upgrade
 	if ! mount /dev/nvme0n1p1 /mnt/nvme_upgrade; then
 		echo "ERROR: Cannot mount /dev/nvme0n1p1"
@@ -59,7 +61,6 @@ nvme_do_upgrade() {
 	sync
 	umount /mnt/nvme_upgrade
 
-	# Write rootfs to p2 (raw FIT)
 	dd if="$itb" of=/dev/nvme0n1p2 bs=1M conv=fsync
 	sync
 }

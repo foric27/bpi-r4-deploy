@@ -3,7 +3,7 @@ DEVICE_VARS += SUPPORTED_TELTONIKA_DEVICES
 DEVICE_VARS += SUPPORTED_TELTONIKA_HW_MODS
 
 define Image/Prepare
-	# For UBI we want only one extra block
+	# Для UBI нужен ровно один лишний блок
 	rm -f $(KDIR)/ubi_mark
 	echo -ne '\xde\xad\xc0\xde' > $(KDIR)/ubi_mark
 	$(if $(CONFIG_MTK_FW_ENC),$(call Image/fw-enc-key-derive))
@@ -102,8 +102,8 @@ mt7988a-bananapi-bpi-r4-spim-nand \
 mt7988a-bananapi-bpi-r4-spim-nand-nmbm \
 mt7988a-bananapi-bpi-r4-nvme
   DEVICE_DTC_FLAGS := --pad 4096
-  DEVICE_PACKAGES := kmod-hwmon-pwmfan kmod-i2c-mux-pca954x kmod-eeprom-at24 \
-    kmod-rtc-pcf8563 kmod-sfp kmod-phy-aquantia kmod-usb3 e2fsprogs f2fsck mkf2fs mt7988-wo-firmware
+  DEVICE_PACKAGES := -wpad-basic-mbedtls kmod-hwmon-pwmfan kmod-i2c-mux-pca954x kmod-eeprom-at24 \
+    kmod-rtc-pcf8563 kmod-sfp kmod-phy-aquantia kmod-usb3 e2fsprogs f2fsck mkf2fs
   DEVICE_COMPAT_VERSION := 1.1
   DEVICE_COMPAT_MESSAGE := The non-switch ports were renamed to match the board/case labels
   KERNEL_LOADADDR := 0x46000000
@@ -161,8 +161,8 @@ mt7988a-bananapi-bpi-r4-spim-nand \
 mt7988a-bananapi-bpi-r4-spim-nand-nmbm \
 mt7988a-bananapi-bpi-r4-nvme
   DEVICE_DTC_FLAGS := --pad 4096
-  DEVICE_PACKAGES := kmod-hwmon-pwmfan kmod-i2c-mux-pca954x kmod-eeprom-at24 \
-    kmod-rtc-pcf8563 kmod-sfp kmod-phy-aquantia kmod-usb3 e2fsprogs f2fsck mkf2fs mt7988-wo-firmware
+  DEVICE_PACKAGES := -wpad-basic-mbedtls kmod-hwmon-pwmfan kmod-i2c-mux-pca954x kmod-eeprom-at24 \
+    kmod-rtc-pcf8563 kmod-sfp kmod-phy-aquantia kmod-usb3 e2fsprogs f2fsck mkf2fs
   DEVICE_COMPAT_VERSION := 1.1
   DEVICE_COMPAT_MESSAGE := The non-switch ports were renamed to match the board/case labels
   KERNEL_LOADADDR := 0x46000000
@@ -214,22 +214,8 @@ define Device/bananapi_bpi-r4
   DEVICE_DTS_CONFIG := config-mt7988a-bananapi-bpi-r4
   $(call Device/bananapi_bpi-r4-common-4gb)
   ARTIFACTS := emmc-img.bin nvme-img.bin sdcard.img.gz
-  DEVICE_PACKAGES += docker dockerd docker-compose containerd runc
 endef
 TARGET_DEVICES += bananapi_bpi-r4
-
-define Device/bananapi_bpi-r4-poe
-  DEVICE_MODEL := BPi-R4 2.5GE
-  DEVICE_DTS := mt7988a-bananapi-bpi-r4-2g5
-  DEVICE_DTS_CONFIG := config-mt7988a-bananapi-bpi-r4-poe
-  $(call Device/bananapi_bpi-r4-common-4gb)
-  DEVICE_PACKAGES += mt798x-2p5g-phy-firmware-internal kmod-mt798x-2p5g-phy
-  DEVICE_PACKAGES += docker dockerd docker-compose containerd runc
-  ARTIFACTS := emmc-img.bin nvme-img.bin sdcard.img.gz
-  SUPPORTED_DEVICES += bananapi,bpi-r4-2g5
-  UBINIZE_PARTS := fip=:$(STAGING_DIR_IMAGE)/mt7988_bananapi_bpi-r4-poe-snand-u-boot.fip
-endef
-TARGET_DEVICES += bananapi_bpi-r4-poe
 
 define Device/bananapi_bpi-r4-8gb
   DEVICE_MODEL := BPi-R4 8GB
@@ -238,29 +224,15 @@ define Device/bananapi_bpi-r4-8gb
   BPI_R4_FIP_NAME := bananapi_bpi-r4
   $(call Device/bananapi_bpi-r4-common-8gb)
   ARTIFACTS := emmc-img.bin nvme-img.bin sdcard.img.gz
-  DEVICE_PACKAGES += docker dockerd docker-compose containerd runc
   SUPPORTED_DEVICES += bananapi,bpi-r4
 endef
 TARGET_DEVICES += bananapi_bpi-r4-8gb
 
-define Device/bananapi_bpi-r4-poe-8gb
-  DEVICE_MODEL := BPi-R4 2.5GE 8GB
-  DEVICE_DTS := mt7988a-bananapi-bpi-r4-2g5
-  DEVICE_DTS_CONFIG := config-mt7988a-bananapi-bpi-r4-poe
-  # Set before the common block: its ARTIFACT/... := lines expand it there.
-  BPI_R4_FIP_NAME := bananapi_bpi-r4-poe
-  $(call Device/bananapi_bpi-r4-common-8gb)
-  DEVICE_PACKAGES += mt798x-2p5g-phy-firmware-internal kmod-mt798x-2p5g-phy
-  DEVICE_PACKAGES += docker dockerd docker-compose containerd runc
-  ARTIFACTS := emmc-img.bin nvme-img.bin sdcard.img.gz
-  SUPPORTED_DEVICES += bananapi,bpi-r4-2g5
-  UBINIZE_PARTS := fip=:$(STAGING_DIR_IMAGE)/mt7988_bananapi_bpi-r4-poe-snand-u-boot.fip
-endef
-TARGET_DEVICES += bananapi_bpi-r4-poe-8gb
-
-# --- Lean NAND installer devices (no docker) — snand-img only ---
-# NAND je 128 MiB; docker (a spol.) je =m a NENÍ v těchto devices,
-# takže rootfs pro NAND je full-minus-docker. Instaluje eMMC/NVMe (HW nutnost).
+# --- NAND-образы: только установщики, собирается один snand-img.bin ---
+# В NAND 128 МиБ, поэтому образ собран без лишнего: собирается только
+# snand-img.bin, с которого затем ставятся eMMC/NVMe (eMMC делит контроллер
+# с SD, так что ставить их можно только из NAND). Варианты отличаются
+# объёмом RAM — тренировкой DRAM в BL2.
 define Device/bananapi_bpi-r4-nand
   DEVICE_MODEL := BPi-R4 NAND installer
   DEVICE_DTS := mt7988a-bananapi-bpi-r4
@@ -279,33 +251,3 @@ define Device/bananapi_bpi-r4-nand-8gb
   ARTIFACTS := snand-img.bin
 endef
 TARGET_DEVICES += bananapi_bpi-r4-nand-8gb
-
-# PoE (2.5GE) NAND installers: the PoE DTS and PHY driver, and the PoE
-# SPI-NAND U-Boot, whose env boots NVMe after install-nvme.sh. The non-PoE
-# installers above carry the non-PoE U-Boot, which a PoE board must not get.
-# UBINIZE_PARTS is set after the common call, which hardcodes the non-PoE FIP.
-# Device based on PR #26 by Vadim Zhamkov.
-define Device/bananapi_bpi-r4-poe-nand
-  DEVICE_MODEL := BPi-R4 2.5GE NAND installer
-  DEVICE_DTS := mt7988a-bananapi-bpi-r4-2g5
-  DEVICE_DTS_CONFIG := config-mt7988a-bananapi-bpi-r4-poe
-  $(call Device/bananapi_bpi-r4-common-4gb)
-  DEVICE_PACKAGES += mt798x-2p5g-phy-firmware-internal kmod-mt798x-2p5g-phy
-  ARTIFACTS := snand-img.bin
-  SUPPORTED_DEVICES += bananapi,bpi-r4-2g5
-  UBINIZE_PARTS := fip=:$(STAGING_DIR_IMAGE)/mt7988_bananapi_bpi-r4-poe-snand-u-boot.fip
-endef
-TARGET_DEVICES += bananapi_bpi-r4-poe-nand
-
-define Device/bananapi_bpi-r4-poe-nand-8gb
-  DEVICE_MODEL := BPi-R4 2.5GE NAND installer 8GB
-  DEVICE_DTS := mt7988a-bananapi-bpi-r4-2g5
-  DEVICE_DTS_CONFIG := config-mt7988a-bananapi-bpi-r4-poe
-  BPI_R4_FIP_NAME := bananapi_bpi-r4-poe
-  $(call Device/bananapi_bpi-r4-common-8gb)
-  DEVICE_PACKAGES += mt798x-2p5g-phy-firmware-internal kmod-mt798x-2p5g-phy
-  ARTIFACTS := snand-img.bin
-  SUPPORTED_DEVICES += bananapi,bpi-r4-2g5
-  UBINIZE_PARTS := fip=:$(STAGING_DIR_IMAGE)/mt7988_bananapi_bpi-r4-poe-snand-u-boot.fip
-endef
-TARGET_DEVICES += bananapi_bpi-r4-poe-nand-8gb

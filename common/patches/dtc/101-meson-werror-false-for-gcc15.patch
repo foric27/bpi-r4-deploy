@@ -1,0 +1,16 @@
+dtc 1.7.2 собирается с werror=true, а системный gcc 15 добавил новые
+предупреждения (-Wdiscarded-qualifiers, -Wcast-qual) в его утилитах
+(fdtput.c и др.), из-за чего host-пакет падает. Отключаем werror только для
+dtc: предупреждения остаются в логе, но не останавливают сборку. На gcc 11 в
+CI патч безвреден.
+--- a/meson.build
++++ b/meson.build
+@@ -1,7 +1,7 @@
+ project('dtc', 'c',
+   version: files('VERSION.txt'),
+   license: ['GPL2+', 'BSD-2'],
+-  default_options: 'werror=true',
++  default_options: 'werror=false',
+   meson_version: '>=0.57.0'
+ )
+ 
