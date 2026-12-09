@@ -179,6 +179,21 @@ main() {
 	board_tree
 	add_files
 
+	# Наши перезаписи копируются с сохранением mtime (cp -p), поэтому make
+	# считает кэш дампов пакетов (tmp/info/.packageinfo-*) и уже сгенерированные
+	# метаданные (tmp/.packageinfo, tmp/.config-package.in) актуальными и не
+	# сканирует дерево заново. Из-за этого символы из наших перезаписей не
+	# попадают в kconfig и молча становятся «мёртвыми» (=y игнорируется): так
+	# было с trusted-firmware-a-mt7988-{emmc,sdmmc,spim-nand-ubi}-comb-4bg —
+	# образы 8 ГБ собирались из устаревших bl2 в staging_dir, а чистая сборка
+	# падала на отсутствующем mt7988-*-comb-4bg-bl2.img.
+	# Кэш tmp/info обязателен к удалению: он ключуется по mtime Makefile, а
+	# наши файлы приносят старый mtime, поэтому без этого метаданные не
+	# обновляются.
+	rm -rf tmp/info
+	rm -f tmp/.packageinfo tmp/.config-package.in tmp/.packagedeps \
+		tmp/.packageauxvars tmp/.packageusergroup
+
 	./scripts/feeds update -a
 	feeds_install_maybe
 
