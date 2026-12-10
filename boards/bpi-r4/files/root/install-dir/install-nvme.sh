@@ -102,6 +102,49 @@ fi
 
 printf "        OK -- found %s\n\n" "$NVME_DEV"
 
+# Раскладка считается от фактического размера диска:
+#   p1 — 256 МиБ (boot, ext4, в нём bpi-r4.itb);
+#   p2 — production (raw FIT + оверлей), по умолчанию 16 ГиБ, но не в ущерб p3;
+#   p3 — data (ext4, LABEL=data), остаток диска.
+# Раньше p2 была жёстко 16 ГиБ: на диске 16 ГБ создание раздела падало
+# («Could not create partition 2»), скрипт печатал OK, и запись rootfs
+# упиралась в «No space left on device». Теперь размер проверяется ДО очистки.
+NVME_SECTORS=$(cat "/sys/block/$(basename "$NVME_DEV")/size" 2>/dev/null || echo 0)
+P1_START=2048
+P1_END=526335                          # 2048..526335 = 256 МиБ
+P2_START=526336
+P2_DEFAULT_SECTORS=33554432            # 16 ГиБ
+P2_MIN_SECTORS=2097152                 # 1 ГиБ — минимум под FIT и оверлей
+P3_RESERVE_SECTORS=4194304             # 2 ГиБ под p3 (data)
+GPT_TAIL_SECTORS=34                    # резервная GPT в конце диска
+
+P2_END=$((P2_START + P2_DEFAULT_SECTORS - 1))
+if [ "$NVME_SECTORS" -gt 0 ]; then
+    _p2_end_max=$((NVME_SECTORS - P3_RESERVE_SECTORS - GPT_TAIL_SECTORS))
+    if [ "$_p2_end_max" -lt "$P2_END" ]; then
+        P2_END=$_p2_end_max
+    fi
+fi
+P2_SECTORS=$((P2_END - P2_START + 1))
+
+if [ "$NVME_SECTORS" -gt 0 ] && [ "$P2_SECTORS" -lt "$P2_MIN_SECTORS" ]; then
+    NEED_SECTORS=$((P2_START + P2_MIN_SECTORS + P3_RESERVE_SECTORS + GPT_TAIL_SECTORS))
+    printf "\n${RED}ERROR: disk is too small for this layout.${NC}\n"
+    printf "       %s: %s GiB\n" "$NVME_DEV" "$((NVME_SECTORS / 2097152))"
+    printf "       need at least %s GiB (256 MiB boot + 1 GiB production + 2 GiB data).\n" \
+        "$(((NEED_SECTORS + 2097151) / 2097152))"
+    printf "       Use a larger NVMe disk.\n\n"
+    exit 1
+fi
+
+if [ "$NVME_SECTORS" -gt 0 ]; then
+    printf "        INFO: disk %s GiB -- p2 production %s GiB, p3 data ~%s GiB\n" \
+        "$((NVME_SECTORS / 2097152))" \
+        "$((P2_SECTORS / 2097152))" \
+        "$(((NVME_SECTORS - P2_END - GPT_TAIL_SECTORS) / 2097152))"
+    printf "\n"
+fi
+
 # || 3. Проверка здоровья диска (SMART) ||||||||||||||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 3/7 ] Checking disk health (SMART)...\n\n"
@@ -338,33 +381,60 @@ partprobe "$NVME_DEV" 2>/dev/null
 sleep 2
 printf "        OK\n\n"
 
-# p2 (production) = 16 ГиБ (raw FIT + оверлей f2fs = корень системы); остальное
-# место диска уходит в p3 (data, ext4, LABEL=data) — хранилище, не теряемое при
-# обновлении. 16 ГиБ с запасом хватает корню роутера и занимает малую часть NVMe.
-# Оверлей f2fs форматируется на первом запуске и заполняет p2.
-# [16 ГиБ = 33554432 секторов]
-printf "        Repartitioning (p1=256MB, p2=16GiB, p3=data)...\n"
-sgdisk -d 1 -d 2 /dev/nvme0n1
-sgdisk -n 1:2048:526335     -t 1:8300 -c 1:boot       /dev/nvme0n1
-sgdisk -n 2:526336:34080767 -t 2:FFFF -c 2:production /dev/nvme0n1
-partprobe /dev/nvme0n1
+# p2 (production) = raw FIT + оверлей f2fs (корень системы); остальное место
+# диска уходит в p3 (data, ext4, LABEL=data) — хранилище, не теряемое при
+# обновлении. Размер p2 посчитан выше от фактического размера диска.
+printf "        Repartitioning (p1=256MiB, p2=%sGiB, p3=data)...\n" "$((P2_SECTORS / 2097152))"
+
+sgdisk -d 1 "$NVME_DEV" >/dev/null 2>&1 || true
+sgdisk -d 2 "$NVME_DEV" >/dev/null 2>&1 || true
+
+if ! sgdisk -n "1:${P1_START}:${P1_END}" "$NVME_DEV" >/dev/null 2>&1; then
+    printf "\n${RED}ERROR: failed to create boot partition (p1: %s..%s).${NC}\n\n" "$P1_START" "$P1_END"
+    exit 1
+fi
+sgdisk -t 1:8300 "$NVME_DEV" >/dev/null 2>&1 || true
+sgdisk -c 1:boot "$NVME_DEV" >/dev/null 2>&1 || true
+
+if ! sgdisk -n "2:${P2_START}:${P2_END}" "$NVME_DEV" >/dev/null 2>&1; then
+    printf "\n${RED}ERROR: failed to create production partition (p2: %s..%s).${NC}\n" "$P2_START" "$P2_END"
+    printf "       The disk may be smaller than the requested layout.\n\n"
+    exit 1
+fi
+# Тип 0xFFFF — служебный код OpenWrt для production. sgdisk предупреждает о
+# неизвестном типе, но применяет его; ошибку здесь фатальной не считаем.
+sgdisk -t 2:FFFF "$NVME_DEV" >/dev/null 2>&1 || true
+sgdisk -c 2:production "$NVME_DEV" >/dev/null 2>&1 ||
+    printf "        WARNING: could not set partition name 'production'\n"
+
+partprobe "$NVME_DEV" 2>/dev/null || true
 sleep 2
+
+if [ ! -b "${NVME_DEV}p1" ] || [ ! -b "${NVME_DEV}p2" ]; then
+    printf "\n${RED}ERROR: partitions were not created (${NVME_DEV}p1/p2 missing).${NC}\n"
+    printf "       Check kernel messages (dmesg) and retry.\n\n"
+    exit 1
+fi
+
 printf "        OK\n\n"
 
 printf "        Formatting boot partition (p1 ext4)...\n"
-mkfs.ext4 -F /dev/nvme0n1p1
+if ! mkfs.ext4 -F "${NVME_DEV}p1"; then
+    printf "\n${RED}ERROR: mkfs.ext4 on p1 failed.${NC}\n\n"
+    exit 1
+fi
 printf "        OK\n\n"
 
 printf "        Writing kernel to p1...\n"
 mkdir -p /mnt/nvme
-mount /dev/nvme0n1p1 /mnt/nvme
+mount "${NVME_DEV}p1" /mnt/nvme
 cp "$ITB" /mnt/nvme/bpi-r4.itb
 sync
-umount /dev/nvme0n1p1
+umount "${NVME_DEV}p1"
 printf "        OK -- kernel written to p1\n\n"
 
 printf "        Writing rootfs to p2 (raw FIT)...\n"
-dd if="$ITB" of=/dev/nvme0n1p2 bs=1M conv=fsync
+dd if="$ITB" of="${NVME_DEV}p2" bs=1M conv=fsync
 if [ $? -ne 0 ]; then
     printf "\n${RED}ERROR: dd rootfs failed.${NC}\n\n"; exit 1
 fi
@@ -372,12 +442,20 @@ sync
 printf "        OK -- rootfs written to p2\n\n"
 
 printf "        Creating data partition (p3)...\n"
-sgdisk -e /dev/nvme0n1
-sgdisk -n 3:0:0 -t 3:8300 -c 3:data /dev/nvme0n1
-partprobe /dev/nvme0n1
+sgdisk -e "$NVME_DEV" >/dev/null 2>&1 || true
+if ! sgdisk -n 3:0:0 "$NVME_DEV" >/dev/null 2>&1; then
+    printf "\n${RED}ERROR: failed to create data partition (p3).${NC}\n\n"
+    exit 1
+fi
+sgdisk -t 3:8300 "$NVME_DEV" >/dev/null 2>&1 || true
+sgdisk -c 3:data "$NVME_DEV" >/dev/null 2>&1 || true
+partprobe "$NVME_DEV" 2>/dev/null || true
 sleep 2
-umount /dev/nvme0n1p3 2>/dev/null || true
-mkfs.ext4 -F -L data /dev/nvme0n1p3
+umount "${NVME_DEV}p3" 2>/dev/null || true
+if ! mkfs.ext4 -F -L data "${NVME_DEV}p3"; then
+    printf "\n${RED}ERROR: mkfs.ext4 on p3 failed.${NC}\n\n"
+    exit 1
+fi
 printf "        OK -- p3 data partition created\n\n"
 
 rm -f "$ITB" "$IMG"

@@ -273,12 +273,22 @@ printf "        OK -- image written\n\n"
 # (размер берётся из sysfs на ходу, так что подходит любой eMMC).
 # Сам f2fs форматируется на первом запуске и заполняет выросшую область.
 printf "        Expanding production to fill eMMC...\n"
-sgdisk -e "$EMMC_DEV" >/dev/null 2>&1
-DISK_SECTORS=$(cat "/sys/class/block/$(basename "$EMMC_DEV")/size")
+if ! sgdisk -e "$EMMC_DEV" >/dev/null 2>&1; then
+    printf "        WARNING: sgdisk -e failed (GPT backup not moved), continuing\n"
+fi
+DISK_SECTORS=$(cat "/sys/class/block/$(basename "$EMMC_DEV")/size" 2>/dev/null || echo 0)
 printf "        Real eMMC size: %s sectors (~%s GiB)\n" "$DISK_SECTORS" "$((DISK_SECTORS/2097152))"
 PNUM=$(sgdisk -p "$EMMC_DEV" 2>/dev/null | awk '$NF=="production"{print $1}')
-parted -s "$EMMC_DEV" resizepart "$PNUM" 100%
-partprobe "$EMMC_DEV" 2>/dev/null
+if [ -z "$PNUM" ]; then
+    printf "\n${RED}ERROR: 'production' partition not found in the image GPT.${NC}\n"
+    printf "       The eMMC image is corrupt or from an incompatible build.\n\n"
+    exit 1
+fi
+if ! parted -s "$EMMC_DEV" resizepart "$PNUM" 100%; then
+    printf "\n${RED}ERROR: failed to resize partition %s to fill eMMC.${NC}\n\n" "$PNUM"
+    exit 1
+fi
+partprobe "$EMMC_DEV" 2>/dev/null || true
 printf "        OK -- production fills eMMC (f2fs overlay fills on first boot)\n\n"
 
 printf "        Writing BL2 to boot partition...\n"
