@@ -10,6 +10,42 @@ RED='\033[0;31m'
 GREEN='\033[0;32m'
 NC='\033[0m'
 
+# Проверка скачанного образа по sha256sums из того же релиза.
+# Аргументы: путь к файлу, имя файла в sha256sums, URL sha256sums.
+# Возврат: 0 — совпало либо проверить не удалось (предупреждение),
+#          1 — контрольная сумма не совпала (образ повреждён или подменён).
+verify_sha256() {
+    _vs_file="$1"
+    _vs_name="$2"
+    _vs_url="$3"
+    _vs_sums="/tmp/.sha256sums.$$"
+
+    if ! wget -q -O "$_vs_sums" "$_vs_url" 2>/dev/null || [ ! -s "$_vs_sums" ]; then
+        printf "        WARN: sha256sums not available -- integrity check skipped\n"
+        rm -f "$_vs_sums"
+        return 0
+    fi
+
+    _vs_expected=$(awk -v n="$_vs_name" '$2 == n || $2 == "*" n { print $1; exit }' "$_vs_sums")
+    rm -f "$_vs_sums"
+
+    if [ -z "$_vs_expected" ]; then
+        printf "        WARN: %s not listed in sha256sums -- integrity check skipped\n" "$_vs_name"
+        return 0
+    fi
+
+    _vs_actual=$(sha256sum "$_vs_file" | awk '{ print $1 }')
+    if [ "$_vs_expected" != "$_vs_actual" ]; then
+        printf "\n${RED}ERROR: sha256 mismatch for %s${NC}\n" "$_vs_name"
+        printf "       expected: %s\n" "$_vs_expected"
+        printf "       actual:   %s\n\n" "$_vs_actual"
+        return 1
+    fi
+
+    printf "        OK -- sha256 verified\n"
+    return 0
+}
+
 printf "\n"
 printf "=================================================\n"
 printf "  BPI-R4 eMMC Installer\n"
@@ -132,10 +168,14 @@ case "$USE_LOCAL" in
         printf "        Is ethernet connected? [yes/no]: "
         read NET_CONFIRM
 
-        if [ "$NET_CONFIRM" != "yes" ]; then
-            printf "\n        Connect ethernet and run the script again.\n\n"
-            exit 0
-        fi
+        # Регистр не важен: yes/YES/Yes принимаются одинаково.
+        case "$NET_CONFIRM" in
+            [Yy][Ee][Ss]) ;;
+            *)
+                printf "\n        Connect ethernet and run the script again.\n\n"
+                exit 0
+                ;;
+        esac
 
         if ! ping -c 1 -W 3 github.com > /dev/null 2>&1; then
             printf "\n"
@@ -171,6 +211,14 @@ case "$USE_LOCAL" in
         fi
 
         printf "\n        OK -- downloaded\n\n"
+
+        # Целостность: сверяем sha256 с файлом sha256sums того же релиза.
+        if ! verify_sha256 "$EMMC_IMG" "$EMMC_NAME" \
+            "https://github.com/${GH_USER}/${GH_REPO}/releases/download/${GH_TAG}/sha256sums"; then
+            rm -f "$EMMC_IMG"
+            printf "  Nothing was written to %s.\n\n" "$EMMC_DEV"
+            exit 1
+        fi
         ;;
 esac
 
@@ -183,11 +231,17 @@ printf "\n"
 printf "  Are you sure? Type YES to confirm: "
 read CONFIRM
 
-if [ "$CONFIRM" != "YES" ]; then
-    printf "\n  Installation cancelled.\n\n"
-    rm -f "$EMMC_IMG"
-    exit 1
-fi
+# Регистр не важен: YES/yes/Yes — все принимаются. Защита остаётся: нужно
+# ввести именно слово, случайное нажатие Enter не запускает запись.
+case "$CONFIRM" in
+    [Yy][Ee][Ss]) ;;
+    *)
+        printf "\n${RED}  Installation cancelled.${NC}\n"
+        printf "  Confirmation requires typing YES (case does not matter); you entered: '%s'\n\n" "$CONFIRM"
+        rm -f "$EMMC_IMG"
+        exit 1
+        ;;
+esac
 
 printf "\n"
 printf "        Wiping disk (stale GPT + fs signatures)...\n"
