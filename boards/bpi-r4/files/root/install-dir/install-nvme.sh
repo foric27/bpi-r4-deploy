@@ -275,7 +275,7 @@ case "$USE_LOCAL" in
         printf "        URL: %s\n\n" "$BASE_URL"
 
         printf "[ 5/7 ] Network check...\n\n"
-        printf "        INFO: Internet required (~595 MB download: itb + image)\n"
+        printf "        INFO: Internet required (~585 MB download: itb + image)\n"
         printf "        Is ethernet connected? [yes/no]: "
         read NET_CONFIRM
 

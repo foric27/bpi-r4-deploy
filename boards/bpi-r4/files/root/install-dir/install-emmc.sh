@@ -164,7 +164,7 @@ case "$USE_LOCAL" in
 
         printf "[ 4/7 ] Network check...\n"
         printf "\n"
-        printf "        INFO: Internet required (~96 MB download)\n"
+        printf "        INFO: Internet required (~91 MB download)\n"
         printf "        Is ethernet connected? [yes/no]: "
         read NET_CONFIRM
 

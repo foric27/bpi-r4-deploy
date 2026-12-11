@@ -194,6 +194,15 @@ main() {
 	rm -f tmp/.packageinfo tmp/.config-package.in tmp/.packagedeps \
 		tmp/.packageauxvars tmp/.packageusergroup
 
+	# Гигиена staging: часть пакетов при пересборке накапливает мусор в build_dir,
+	# и он попадает в образ. ca-certificates дописывает дубли *_2.crt, *_3.crt
+	# (в чистой сборке 121 сертификат, после нескольких --inc — 239), pciutils
+	# оставляет устаревший dev-симлинк libpci.so. Чистим их перед каждой сборкой:
+	# пакеты маленькие, пересборка занимает секунды. pciutils лежит в фиде,
+	# поэтому путь идёт через package/feeds/packages/.
+	make package/system/ca-certificates/clean \
+		package/feeds/packages/pciutils/clean >/dev/null 2>&1 || true
+
 	./scripts/feeds update -a
 	feeds_install_maybe
 
