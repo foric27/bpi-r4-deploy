@@ -285,6 +285,315 @@ format_signed_temperature() {
 	}'
 }
 
+# --- Расширенные поля ethtool -m (SFF-8472) ---------------------------------
+#
+# ethtool -m печатает не только DOM-значения, но и идентификацию модуля
+# (Connector, Transceiver type, Length, Vendor OUI, Date code, Optical
+# diagnostics support), а также 20 порогов и 20 флагов alarm/warning.
+# Пороги и флаги идут группами по четыре строки, а значения содержат единицы
+# измерения, поэтому для сравнений приводим их к числам: температура — °C,
+# напряжение — V, ток смещения — mA, мощности — dBm.
+
+# Общая часть awk-программ: разбор строки «Ключ : Значение» и приведение
+# значения ethtool к числу. Мощность ethtool печатает как «1.2589 mW / 1.00 dBm»;
+# для сравнений берём dBm, а если его нет — пересчитываем из mW.
+readonly AWK_MEASURE='
+function placeholder(text) {
+	return text == "" ? "-" : text
+}
+function load_line(line, position) {
+	sub(/^[[:space:]]+/, "", line)
+	sub(/[[:space:]]+$/, "", line)
+	position = index(line, ":")
+	if (position <= 0)
+		return 0
+	FIELD_KEY = substr(line, 1, position - 1)
+	sub(/[[:space:]]+$/, "", FIELD_KEY)
+	FIELD_VALUE = substr(line, position + 1)
+	sub(/^[[:space:]]+/, "", FIELD_VALUE)
+	return 1
+}
+function number_of(text) {
+	if (match(text, /-?[0-9]+([.][0-9]+)?/))
+		return substr(text, RSTART, RLENGTH) + 0
+	return ""
+}
+function dbm_of(text, position, head, count, parts, i, milliwatts) {
+	position = index(text, "dBm")
+	if (position > 0) {
+		head = substr(text, 1, position - 1)
+		count = split(head, parts, " ")
+		for (i = count; i >= 1; i--) {
+			if (parts[i] == "/")
+				return ""
+			if (parts[i] ~ /^[-+]?[0-9]+([.][0-9]+)?$/)
+				return parts[i] + 0
+		}
+		return ""
+	}
+	position = index(text, "mW")
+	if (position > 0) {
+		head = substr(text, 1, position - 1)
+		count = split(head, parts, " ")
+		for (i = count; i >= 1; i--) {
+			if (parts[i] ~ /^[-+]?[0-9]+([.][0-9]+)?$/) {
+				milliwatts = parts[i] + 0
+				if (milliwatts <= 0)
+					return ""
+				return 10 * log(milliwatts) / log(10)
+			}
+		}
+	}
+	return ""
+}
+function measure_of(text, kind) {
+	if (kind == "tx_power" || kind == "rx_power")
+		return dbm_of(text)
+	return number_of(text)
+}
+function measure_text_of(text, kind, precision, value, format) {
+	value = measure_of(text, kind)
+	if (value == "")
+		return ""
+	format = "%." precision "f"
+	return sprintf(format, value)
+}
+'
+
+# Общий префикс строк порогов и флагов группы.
+group_prefix() {
+	case "$1" in
+		temperature) printf 'Module temperature\n' ;;
+		voltage) printf 'Module voltage\n' ;;
+		bias_current) printf 'Laser bias current\n' ;;
+		tx_power) printf 'Laser output power\n' ;;
+		rx_power) printf 'Laser rx power\n' ;;
+	esac
+}
+
+# Текущее значение группы (у мощностей приёма/передачи метка отличается от
+# префикса порогов).
+group_value() {
+	case "$2" in
+		temperature) read_first_field "$1" 'Module temperature' 'Temperature' ;;
+		voltage) read_first_field "$1" 'Module voltage' 'Voltage' ;;
+		bias_current) read_first_field "$1" 'Laser bias current' 'Bias current' 'TX bias current' 'Tx bias current' ;;
+		tx_power) read_first_field "$1" 'Laser output power' 'TX Power' 'Tx Power' 'Optical transmit power' ;;
+		rx_power) read_first_field "$1" 'Receiver signal average optical power' 'RX Power' 'Rx Power' 'Optical receive power' ;;
+	esac
+}
+
+# Единица измерения, точность значения и точность запаса.
+group_unit() {
+	case "$1" in
+		temperature) printf '°C\n' ;;
+		voltage) printf 'V\n' ;;
+		bias_current) printf 'mA\n' ;;
+		tx_power|rx_power) printf 'dBm\n' ;;
+	esac
+}
+
+group_precision() {
+	case "$1" in
+		voltage) printf '4\n' ;;
+		bias_current) printf '3\n' ;;
+		*) printf '2\n' ;;
+	esac
+}
+
+group_margin_precision() {
+	case "$1" in
+		voltage) printf '2\n' ;;
+		*) printf '1\n' ;;
+	esac
+}
+
+group_margin_unit() {
+	case "$1" in
+		tx_power|rx_power) printf 'dB\n' ;;
+		*) group_unit "$1" ;;
+	esac
+}
+
+# Критичная сторона для запаса: перегрев и деградация лазера — сверху,
+# просадка напряжения и затухание сигнала — снизу.
+group_margin_side() {
+	case "$1" in
+		temperature|bias_current) printf 'high\n' ;;
+		*) printf 'low\n' ;;
+	esac
+}
+
+# Четыре порога группы в единицах отображения: «высокий/низкий alarm,
+# высокий/низкий warning». Отсутствующая строка — «-».
+group_thresholds() {
+	local prefix precision
+
+	prefix="$(group_prefix "$2")"
+	precision="$(group_precision "$2")"
+
+	printf '%s\n' "$1" | awk -v prefix="$prefix" -v kind="$2" -v precision="$precision" "$AWK_MEASURE"'
+		{
+			if (!load_line($0))
+				next
+			if (FIELD_KEY == prefix " high alarm threshold")
+				high_alarm = FIELD_VALUE
+			else if (FIELD_KEY == prefix " low alarm threshold")
+				low_alarm = FIELD_VALUE
+			else if (FIELD_KEY == prefix " high warning threshold")
+				high_warning = FIELD_VALUE
+			else if (FIELD_KEY == prefix " low warning threshold")
+				low_warning = FIELD_VALUE
+		}
+		END {
+			printf "%s %s %s %s\n", \
+				placeholder(measure_text_of(high_alarm, kind, precision)), \
+				placeholder(measure_text_of(low_alarm, kind, precision)), \
+				placeholder(measure_text_of(high_warning, kind, precision)), \
+				placeholder(measure_text_of(low_warning, kind, precision))
+		}
+	'
+}
+
+# Четыре флага группы («высокий/низкий alarm, высокий/низкий warning»):
+# значение On/Off, отсутствующая строка — «-».
+group_flags() {
+	local prefix
+
+	prefix="$(group_prefix "$2")"
+
+	printf '%s\n' "$1" | awk -v prefix="$prefix" "$AWK_MEASURE"'
+		{
+			if (!load_line($0))
+				next
+			if (FIELD_KEY == prefix " high alarm")
+				high_alarm = FIELD_VALUE
+			else if (FIELD_KEY == prefix " low alarm")
+				low_alarm = FIELD_VALUE
+			else if (FIELD_KEY == prefix " high warning")
+				high_warning = FIELD_VALUE
+			else if (FIELD_KEY == prefix " low warning")
+				low_warning = FIELD_VALUE
+		}
+		END {
+			printf "%s %s %s %s\n", \
+				placeholder(high_alarm), placeholder(low_alarm), \
+				placeholder(high_warning), placeholder(low_warning)
+		}
+	'
+}
+
+# Числовое значение параметра в единицах отображения (пусто, если ethtool
+# значение не сообщил, например для пассивного DAC).
+measurement_text() {
+	awk -v raw="$1" -v kind="$2" -v precision="$3" "$AWK_MEASURE"'
+		BEGIN {
+			print measure_text_of(raw, kind, precision)
+		}
+	'
+}
+
+# Запас до warning-порога с критичной стороны; пусто, если значения или
+# порога нет либо значение уже вышло за warning.
+measurement_margin() {
+	awk -v value="$1" -v low="$2" -v high="$3" -v side="$4" -v precision="$5" 'BEGIN {
+		if (value == "")
+			exit
+		if (side == "high") {
+			if (high == "")
+				exit
+			margin = high - value
+		}
+		else {
+			if (low == "")
+				exit
+			margin = value - low
+		}
+		if (margin < 0)
+			exit
+		format = "%." precision "f"
+		printf format "\n", margin
+	}'
+}
+
+# Состояние параметра по порогам (alarm/warning/ok), если флаги не реализованы.
+measurement_status() {
+	awk -v value="$1" -v low_alarm="$2" -v high_alarm="$3" -v low_warning="$4" -v high_warning="$5" 'BEGIN {
+		if (value == "")
+			exit
+		if ((low_alarm != "" && value < low_alarm) || (high_alarm != "" && value > high_alarm)) {
+			print "alarm"
+			exit
+		}
+		if ((low_warning != "" && value < low_warning) || (high_warning != "" && value > high_warning)) {
+			print "warning"
+			exit
+		}
+		if (low_alarm != "" || high_alarm != "" || low_warning != "" || high_warning != "")
+			print "ok"
+	}'
+}
+
+# Сравнение состояний здоровья: чем больше rank, тем хуже.
+health_rank() {
+	case "$1" in
+		alarm) printf '3\n' ;;
+		warning) printf '2\n' ;;
+		ok) printf '1\n' ;;
+		*) printf '0\n' ;;
+	esac
+}
+
+health_worst() {
+	if [ "$(health_rank "$2")" -gt "$(health_rank "$1")" ]; then
+		printf '%s\n' "$2"
+	else
+		printf '%s\n' "$1"
+	fi
+}
+
+flag_is_on() {
+	if [ "$1" = 'On' ]; then
+		printf '1\n'
+	else
+		printf '0\n'
+	fi
+}
+
+# Дата выпуска SFF-8472: YYMMDD (год отсчитывается от 2000) → DD.MM.YYYY.
+normalize_date_code() {
+	printf '%s\n' "$1" | awk '{
+		code = $0
+		gsub(/[^0-9]/, "", code)
+		if (length(code) != 6)
+			exit
+		year = substr(code, 1, 2) + 0
+		month = substr(code, 3, 2) + 0
+		day = substr(code, 5, 2) + 0
+		if (month < 1 || month > 12 || day < 1 || day > 31)
+			exit
+		printf "%02d.%02d.20%02d\n", day, month, year
+	}'
+}
+
+# Дальность: первая непустая строка Length (SMF/OM3/OM2/OM1/медь), «0m»/«0km»
+# означают «не поддерживается». Печатает «значение тип», например «10km SMF».
+select_length() {
+	local entry type label value
+
+	for entry in 'SMF|Length (SMF)' 'OM3|Length (OM3)' 'OM2|Length (OM2)' 'OM1|Length (OM1)' 'Copper|Length (Copper or Active cable)'; do
+		type="${entry%%|*}"
+		label="${entry#*|}"
+		value="$(read_field "$1" "$label")"
+		case "$value" in
+			''|0m|0km) continue ;;
+		esac
+		printf '%s %s\n' "$value" "$type"
+		return 0
+	done
+
+	printf '%s\n' '- -'
+}
 eeprom_identifier_name() {
 	case "$1" in
 		1) printf 'GBIC\n' ;;
@@ -348,6 +657,229 @@ module_slot_for_interface() {
 	esac
 }
 
+# Счётчики ошибок линии из ethtool -S. Берём только нужные ключи (остальные,
+# например rx_pp_*, игнорируются) в фиксированном порядке; отсутствующий
+# счётчик печатается как «-».
+read_error_stats() {
+	printf '%s\n' "$1" | awk '
+		BEGIN {
+			count = split("rx_fcs_errors rx_short_errors rx_long_errors rx_checksum_errors rx_overflow tx_skip tx_collisions tx_bytes tx_packets rx_bytes rx_packets", keys, " ")
+		}
+		{
+			# ethtool -S печатает «ключ: значение» по строке на счётчик, но
+			# вставленный в отчёт вывод может содержать несколько пар в строке,
+			# поэтому разбираем поток токенов: «ключ:» + число.
+			total = split($0, token, /[[:space:]]+/)
+			for (j = 1; j < total; j++) {
+				if (token[j] !~ /:$/ || token[j + 1] !~ /^[0-9]+$/)
+					continue
+				name = token[j]
+				sub(/:$/, "", name)
+				for (i = 1; i <= count; i++)
+					if (name == keys[i])
+						numbers[i] = token[j + 1]
+				j++
+			}
+		}
+		END {
+			for (i = 1; i <= count; i++)
+				printf "%s%s", (i > 1 ? " " : ""), (i in numbers ? numbers[i] : "-")
+			printf "\n"
+		}
+	'
+}
+
+stats_number() {
+	if [ "$1" = '-' ] || [ -z "$1" ]; then
+		printf '0\n'
+	else
+		printf '%s\n' "$1"
+	fi
+}
+
+# Расширенные поля модуля: идентификация, пороги, флаги, здоровье и счётчики
+# ошибок линии. Числа порогов и запасов форматирует бэкенд, поэтому в JSON они
+# строками — интерфейсу не нужно угадывать точность и локаль.
+json_add_extended_status() {
+	local dom_dump="$1"
+	local stats_dump="$2"
+	local connector transceiver_type length length_type vendor_oui date_code_raw date_code
+	local optical_diagnostics flags_implemented media health dom_supported
+	local group value_raw value_text precision unit margin margin_unit margin_precision margin_side
+	local state threshold_high_alarm threshold_low_alarm threshold_high_warning threshold_low_warning
+	local flag_high_alarm flag_low_alarm flag_high_warning flag_low_warning
+	local rx_fcs_errors='-' rx_short_errors='-' rx_long_errors='-' rx_checksum_errors='-'
+	local rx_overflow='-' tx_skip='-' tx_collisions='-' tx_bytes='-' tx_packets='-'
+	local rx_bytes='-' rx_packets='-' errors_present=0 errors_total=0 errors_health counter
+
+	connector="$(read_field "$dom_dump" 'Connector')"
+	transceiver_type="$(read_field "$dom_dump" 'Transceiver type')"
+	vendor_oui="$(read_field "$dom_dump" 'Vendor OUI')"
+	date_code_raw="$(read_field "$dom_dump" 'Date code')"
+	optical_diagnostics="$(read_field "$dom_dump" 'Optical diagnostics support')"
+	date_code="$(normalize_date_code "$date_code_raw")"
+
+	flags_implemented=0
+	if [ "$(read_field "$dom_dump" 'Alarm/warning flags implemented')" = 'Yes' ]; then
+		flags_implemented=1
+	fi
+
+	# Классификация среды: оптика по поддержке диагностики, DAC — по меди.
+	if [ "$optical_diagnostics" = 'Yes' ]; then
+		media='optical'
+	elif printf '%s %s\n' "$connector" "$transceiver_type" | grep -Eiq 'Copper|Passive Cable'; then
+		media='dac'
+	else
+		media='unknown'
+	fi
+
+	read -r length length_type <<EOF
+$(select_length "$dom_dump")
+EOF
+	[ "$length" = '-' ] && length=''
+	[ "$length_type" = '-' ] && length_type=''
+
+	# Счётчики ошибок: если ethtool -S ничего нужного не отдал (интерфейс без
+	# драйверных счётчиков или без поддержки -S), блок не выводим вообще.
+	if [ -n "$stats_dump" ]; then
+		read -r rx_fcs_errors rx_short_errors rx_long_errors rx_checksum_errors rx_overflow tx_skip tx_collisions tx_bytes tx_packets rx_bytes rx_packets <<EOF
+$(read_error_stats "$stats_dump")
+EOF
+	fi
+
+	for counter in "$rx_fcs_errors" "$rx_short_errors" "$rx_long_errors" "$rx_checksum_errors" "$rx_overflow" "$tx_skip" "$tx_collisions" "$tx_bytes" "$tx_packets" "$rx_bytes" "$rx_packets"; do
+		[ "$counter" = '-' ] || errors_present=1
+	done
+
+	if [ "$errors_present" = 1 ]; then
+		errors_total=$(( $(stats_number "$rx_fcs_errors") + $(stats_number "$rx_short_errors") + $(stats_number "$rx_long_errors") + $(stats_number "$rx_checksum_errors") + $(stats_number "$rx_overflow") + $(stats_number "$tx_skip") + $(stats_number "$tx_collisions") ))
+	fi
+
+	if [ "$errors_total" -gt 0 ]; then
+		errors_health='warning'
+	else
+		errors_health='ok'
+	fi
+
+	json_add_string connector "$connector"
+	json_add_string transceiver_type "$transceiver_type"
+	json_add_string length "$length"
+	json_add_string length_type "$length_type"
+	json_add_string vendor_oui "$vendor_oui"
+	json_add_string date_code "$date_code"
+	json_add_string date_code_raw "$date_code_raw"
+	json_add_string optical_diagnostics "$optical_diagnostics"
+	json_add_string media "$media"
+	json_add_boolean alarm_flags_implemented "$flags_implemented"
+
+	health=''
+	dom_supported=0
+	if [ "$optical_diagnostics" = 'Yes' ]; then
+		dom_supported=1
+	fi
+
+	json_add_object diagnostics
+	for group in temperature voltage bias_current tx_power rx_power; do
+		value_raw="$(group_value "$dom_dump" "$group")"
+		precision="$(group_precision "$group")"
+		unit="$(group_unit "$group")"
+		margin_unit="$(group_margin_unit "$group")"
+		margin_precision="$(group_margin_precision "$group")"
+		margin_side="$(group_margin_side "$group")"
+		value_text="$(measurement_text "$value_raw" "$group" "$precision")"
+
+		read -r threshold_high_alarm threshold_low_alarm threshold_high_warning threshold_low_warning <<EOF
+$(group_thresholds "$dom_dump" "$group")
+EOF
+		[ "$threshold_high_alarm" = '-' ] && threshold_high_alarm=''
+		[ "$threshold_low_alarm" = '-' ] && threshold_low_alarm=''
+		[ "$threshold_high_warning" = '-' ] && threshold_high_warning=''
+		[ "$threshold_low_warning" = '-' ] && threshold_low_warning=''
+
+		margin="$(measurement_margin "$value_text" "$threshold_low_warning" "$threshold_high_warning" "$margin_side" "$margin_precision")"
+
+		flag_high_alarm=''
+		flag_low_alarm=''
+		flag_high_warning=''
+		flag_low_warning=''
+
+		if [ "$flags_implemented" = 1 ]; then
+			read -r flag_high_alarm flag_low_alarm flag_high_warning flag_low_warning <<EOF
+$(group_flags "$dom_dump" "$group")
+EOF
+			if [ "$flag_high_alarm" = 'On' ] || [ "$flag_low_alarm" = 'On' ]; then
+				state='alarm'
+			elif [ "$flag_high_warning" = 'On' ] || [ "$flag_low_warning" = 'On' ]; then
+				state='warning'
+			else
+				state='ok'
+			fi
+		else
+			state="$(measurement_status "$value_text" "$threshold_low_alarm" "$threshold_high_alarm" "$threshold_low_warning" "$threshold_high_warning")"
+		fi
+
+		[ -n "$value_text" ] && dom_supported=1
+		[ -n "$state" ] && health="$(health_worst "$health" "$state")"
+
+		json_add_object "$group"
+		json_add_string unit "$unit"
+		json_add_string value "$value_text"
+		json_add_string margin "$margin"
+		json_add_string margin_unit "$margin_unit"
+		json_add_string status "$state"
+		json_add_object thresholds
+		json_add_string high_alarm "$threshold_high_alarm"
+		json_add_string low_alarm "$threshold_low_alarm"
+		json_add_string high_warning "$threshold_high_warning"
+		json_add_string low_warning "$threshold_low_warning"
+		json_close_object
+		if [ "$flags_implemented" = 1 ]; then
+			json_add_object flags
+			json_add_boolean high_alarm "$(flag_is_on "$flag_high_alarm")"
+			json_add_boolean low_alarm "$(flag_is_on "$flag_low_alarm")"
+			json_add_boolean high_warning "$(flag_is_on "$flag_high_warning")"
+			json_add_boolean low_warning "$(flag_is_on "$flag_low_warning")"
+			json_close_object
+		fi
+		json_close_object
+	done
+	json_close_object
+
+	# Ошибки линии поднимают общее состояние минимум до warning.
+	if [ "$errors_total" -gt 0 ]; then
+		health="$(health_worst "$health" 'warning')"
+	fi
+
+	if [ -z "$health" ]; then
+		if [ "$flags_implemented" = 1 ]; then
+			health='ok'
+		else
+			health='unknown'
+		fi
+	fi
+
+	json_add_string health "$health"
+	json_add_boolean dom_supported "$dom_supported"
+
+	if [ "$errors_present" = 1 ]; then
+		json_add_object errors
+		[ "$rx_fcs_errors" != '-' ] && json_add_int rx_fcs_errors "$rx_fcs_errors"
+		[ "$rx_short_errors" != '-' ] && json_add_int rx_short_errors "$rx_short_errors"
+		[ "$rx_long_errors" != '-' ] && json_add_int rx_long_errors "$rx_long_errors"
+		[ "$rx_checksum_errors" != '-' ] && json_add_int rx_checksum_errors "$rx_checksum_errors"
+		[ "$rx_overflow" != '-' ] && json_add_int rx_overflow "$rx_overflow"
+		[ "$tx_skip" != '-' ] && json_add_int tx_skip "$tx_skip"
+		[ "$tx_collisions" != '-' ] && json_add_int tx_collisions "$tx_collisions"
+		[ "$tx_bytes" != '-' ] && json_add_int tx_bytes "$tx_bytes"
+		[ "$tx_packets" != '-' ] && json_add_int tx_packets "$tx_packets"
+		[ "$rx_bytes" != '-' ] && json_add_int rx_bytes "$rx_bytes"
+		[ "$rx_packets" != '-' ] && json_add_int rx_packets "$rx_packets"
+		json_close_object
+		json_add_int errors_total "$errors_total"
+		json_add_string errors_health "$errors_health"
+	fi
+}
+
 json_add_unsupported_status() {
 	local interface="$1"
 	local speed="$2"
@@ -366,6 +898,7 @@ json_add_supported_status() {
 	local dom_dump="$3"
 	local link_dump="$4"
 	local speed="$5"
+	local stats_dump="$6"
 	local identifier vendor_name vendor_part vendor_revision serial wavelength
 	local temperature voltage bias_current rx_power tx_power duplex port link_detected
 	local module_name module_slot identifier_code source
@@ -428,6 +961,7 @@ json_add_supported_status() {
 	json_add_string duplex "$duplex"
 	json_add_string port "$port"
 	json_add_string source "$source"
+	json_add_extended_status "$dom_dump" "$stats_dump"
 }
 
 auto_detect_interface() {
@@ -488,7 +1022,7 @@ get_interfaces() {
 
 build_status_json() {
 	local requested_interface="$1"
-	local interface auto_detected dom_dump link_dump speed
+	local interface auto_detected dom_dump link_dump speed stats_dump
 
 	interface="$requested_interface"
 	auto_detected=0
@@ -526,6 +1060,7 @@ build_status_json() {
 	dom_dump="$($ETHTOOL_BIN -m "$interface" 2>/dev/null)"
 	link_dump="$($ETHTOOL_BIN "$interface" 2>/dev/null)"
 	speed="$(get_speed "$interface")"
+	stats_dump="$($ETHTOOL_BIN -S "$interface" 2>/dev/null)"
 
 	if ! is_dom_capable_dump "$dom_dump"; then
 		json_add_unsupported_status "$interface" "$speed" 'SFP DOM data is not available on the selected interface.'
@@ -534,7 +1069,7 @@ build_status_json() {
 		return 0
 	fi
 
-	json_add_supported_status "$interface" "$auto_detected" "$dom_dump" "$link_dump" "$speed"
+	json_add_supported_status "$interface" "$auto_detected" "$dom_dump" "$link_dump" "$speed" "$stats_dump"
 	json_dump
 	json_cleanup
 }
@@ -560,7 +1095,7 @@ get_status() {
 
 build_statuses_json() {
 	local requested_interface="$1"
-	local interface auto_detected dom_dump link_dump speed has_modules
+	local interface auto_detected dom_dump link_dump speed stats_dump has_modules
 
 	interface="$requested_interface"
 	auto_detected=0
@@ -591,10 +1126,11 @@ build_statuses_json() {
 		dom_dump="$($ETHTOOL_BIN -m "$interface" 2>/dev/null)"
 		link_dump="$($ETHTOOL_BIN "$interface" 2>/dev/null)"
 		speed="$(get_speed "$interface")"
+		stats_dump="$($ETHTOOL_BIN -S "$interface" 2>/dev/null)"
 
 		json_add_object ''
 		if is_dom_capable_dump "$dom_dump"; then
-			json_add_supported_status "$interface" 0 "$dom_dump" "$link_dump" "$speed"
+			json_add_supported_status "$interface" 0 "$dom_dump" "$link_dump" "$speed" "$stats_dump"
 			has_modules=1
 		else
 			json_add_unsupported_status "$interface" "$speed" 'SFP DOM data is not available on the selected interface.'
@@ -609,9 +1145,10 @@ build_statuses_json() {
 
 			link_dump="$($ETHTOOL_BIN "$interface" 2>/dev/null)"
 			speed="$(get_speed "$interface")"
+			stats_dump="$($ETHTOOL_BIN -S "$interface" 2>/dev/null)"
 
 			json_add_object ''
-			json_add_supported_status "$interface" 1 "$dom_dump" "$link_dump" "$speed"
+			json_add_supported_status "$interface" 1 "$dom_dump" "$link_dump" "$speed" "$stats_dump"
 			json_close_object
 			has_modules=1
 			auto_detected=1

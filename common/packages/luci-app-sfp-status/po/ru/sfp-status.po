@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-sfp-status\n"
-"PO-Revision-Date: 2026-12-12 22:00+0300\n"
+"PO-Revision-Date: 2026-12-12 23:00+0300\n"
 "Last-Translator: bpi-r4-deploy\n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -21,6 +21,30 @@ msgstr "Модуль"
 #: htdocs/luci-static/resources/view/status/include/15_sfp.js
 msgid "SFP Name"
 msgstr "Модель SFP"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Type"
+msgstr "Тип"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Health"
+msgstr "Состояние"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Normal"
+msgstr "норма"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Warning"
+msgstr "предупреждение"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Alarm"
+msgstr "авария"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "No data"
+msgstr "нет данных"
 
 #: htdocs/luci-static/resources/view/status/include/15_sfp.js
 msgid "Temperature"
@@ -45,6 +69,153 @@ msgstr "Мощность приёма"
 #: htdocs/luci-static/resources/view/status/include/15_sfp.js
 msgid "TX Power"
 msgstr "Мощность передачи"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Date of manufacture"
+msgstr "Дата выпуска"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Details"
+msgstr "Подробно"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Serial number"
+msgstr "Серийный номер"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Revision"
+msgstr "Версия"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "OUI"
+msgstr "OUI"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Connector"
+msgstr "Разъём"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Transceiver type"
+msgstr "Тип трансивера"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "DOM support"
+msgstr "Поддержка DOM"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Optical"
+msgstr "оптика"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "single-mode"
+msgstr "одномод"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "multimode"
+msgstr "многомод"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "passive"
+msgstr "пассивный"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "active"
+msgstr "активный"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "DOM is not supported (passive DAC)"
+msgstr "DOM не поддерживается (пассивный DAC)"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "norm"
+msgstr "норма"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "margin"
+msgstr "запас"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Line errors"
+msgstr "Ошибки линии"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "No errors"
+msgstr "ошибок нет"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "%d error"
+msgid_plural "%d errors"
+msgstr[0] "%d ошибка"
+msgstr[1] "%d ошибки"
+msgstr[2] "%d ошибок"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "FCS errors"
+msgstr "ошибки FCS"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Short frames"
+msgstr "короткие кадры"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Long frames"
+msgstr "длинные кадры"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Checksum errors"
+msgstr "ошибки контрольной суммы"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "RX overflow"
+msgstr "переполнение приёма"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "TX skip"
+msgstr "пропуски передачи"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "TX collisions"
+msgstr "коллизии передачи"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Yes"
+msgstr "да"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "No"
+msgstr "нет"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "°C"
+msgstr "°C"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "V"
+msgstr "В"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "mA"
+msgstr "мА"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "dBm"
+msgstr "dBm"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "dB"
+msgstr "дБ"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "nm"
+msgstr "нм"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "km"
+msgstr "км"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "m"
+msgstr "м"
 
 #: htdocs/luci-static/resources/view/status/include/15_sfp.js
 msgid "Status"
