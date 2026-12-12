@@ -228,6 +228,17 @@ add_common_tree_patches() {
 add_files() {
 	copy_tree_p "$REPO/common/files" files
 	copy_tree_p "$REPO/boards/$BOARD/files" files
+
+	# Наши собственные пакеты (LuCI-приложения и прочее) кладём в package/,
+	# чтобы они собирались как локальные пакеты. Делается именно здесь,
+	# в add_files(): это ПОСЛЕ autobuild.sh clean, который чистит
+	# неотслеживаемые файлы в openwrt/ (git clean -f -d) и иначе снёс бы их —
+	# та же ловушка, что и с нашими kernel-патчами (см. build.sh).
+	# Метаданные пакетов после копирования сбрасываются ниже в build.sh
+	# (rm -rf tmp/info), иначе mtime-кэш не увидит новые пакеты.
+	if [ -d "$REPO/common/packages" ]; then
+		copy_tree_p "$REPO/common/packages" package
+	fi
 }
 
 add_after_feeds() {

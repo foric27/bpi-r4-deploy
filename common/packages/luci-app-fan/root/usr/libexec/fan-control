@@ -1,0 +1,372 @@
+#!/bin/sh
+# fan-control — телеметрия pwm-fan BPI-R4 и запись ШИМ только в ручном режиме.
+#
+# Основа — скрипт fan-control из luci-app-fan (MedyMa/luci-app, Apache-2.0),
+# в основе которого скрипт jjm2473. Изменения для bpi-r4-deploy:
+#   * режим monitor (по умолчанию) только читает sysfs;
+#   * запись в pwm1 разрешена только при mode=manual из /etc/config/luci-fan;
+#   * убраны режимы smart/turbo, правка trip points ядра и оценка оборотов;
+#   * нет демона: apply вызывается один раз при старте или смене конфигурации.
+#
+# Использование: fan-control status | apply | pwm-set RAW
+
+UCI_SECTION='luci-fan.@luci-fan[0]'
+DEFAULT_MODE='monitor'
+DEFAULT_MANUAL_PWM='50'
+
+read_trimmed() {
+	[ -r "$1" ] || return 1
+	value=$(cat "$1" 2>/dev/null) || return 1
+	printf '%s' "$value" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+read_number() {
+	value=$(read_trimmed "$1") || return 1
+	[ -n "$value" ] || return 1
+	value=$(printf '%s\n' "$value" | sed -n 's/[^0-9]*\([0-9][0-9]*\).*/\1/p' | head -n1)
+	[ -n "$value" ] || return 1
+	printf '%s\n' "$value"
+}
+
+is_uint() {
+	case "$1" in
+		''|*[!0-9]*)
+			return 1
+			;;
+		*)
+			return 0
+			;;
+	esac
+}
+
+clamp_uint() {
+	value=$1
+	minimum=$2
+	maximum=$3
+
+	[ "$value" -lt "$minimum" ] && value=$minimum
+	[ "$value" -gt "$maximum" ] && value=$maximum
+	printf '%s\n' "$value"
+}
+
+read_uci_uint() {
+	value=$(uci -q get "${UCI_SECTION}.$1" 2>/dev/null)
+	is_uint "$value" || return 1
+	printf '%s\n' "$value"
+}
+
+# Режим по умолчанию — monitor: любое неизвестное значение считается безопасным.
+read_mode() {
+	value=$(uci -q get "${UCI_SECTION}.mode" 2>/dev/null)
+	case "$value" in
+		manual)
+			printf '%s\n' 'manual'
+			;;
+		*)
+			printf '%s\n' "$DEFAULT_MODE"
+			;;
+	esac
+}
+
+# Ищет hwmon вентилятора по имени pwmfan (так драйвер pwm-fan регистрирует
+# hwmon) и его необязательный вход тахометра fan*_input.
+resolve_pwm() {
+	FAN_HWMON=''
+	FAN_HWMON_NAME=''
+	FAN_PWM=''
+	FAN_PWM_ENABLE=''
+	FAN_TACH=''
+	preferred=''
+	fallback=''
+
+	for hwmon in /sys/class/hwmon/hwmon*; do
+		[ -d "$hwmon" ] || continue
+		[ -r "$hwmon/pwm1" ] || continue
+
+		name=$(read_trimmed "$hwmon/name") || name=''
+		case "$name" in
+			pwmfan|pwm-fan|pwm_fan)
+				preferred=$hwmon
+				break
+				;;
+			*)
+				if [ -z "$fallback" ]; then
+					fallback=$hwmon
+				fi
+				;;
+		esac
+	done
+
+	FAN_HWMON=${preferred:-$fallback}
+	[ -n "$FAN_HWMON" ] || return 1
+
+	FAN_HWMON_NAME=$(read_trimmed "$FAN_HWMON/name") || FAN_HWMON_NAME=''
+	FAN_PWM="$FAN_HWMON/pwm1"
+	if [ -r "$FAN_HWMON/pwm1_enable" ]; then
+		FAN_PWM_ENABLE="$FAN_HWMON/pwm1_enable"
+	fi
+
+	for tach in "$FAN_HWMON"/fan*_input; do
+		[ -r "$tach" ] || continue
+		FAN_TACH=$tach
+		break
+	done
+
+	return 0
+}
+
+# Основная термозона: на BPI-R4 это cpu_thermal (тип "cpu-thermal"); если
+# подходящей нет, берётся первая читаемая.
+resolve_thermal() {
+	FAN_ZONE=''
+	FAN_ZONE_TYPE=''
+	FAN_ZONE_TEMP=''
+	FAN_ZONE_POLICY=''
+	FAN_ZONE_MAX_TRIP=''
+	fallback=''
+
+	for zone in /sys/class/thermal/thermal_zone*; do
+		[ -d "$zone" ] || continue
+		[ -r "$zone/temp" ] || continue
+
+		type=$(read_trimmed "$zone/type") || type=''
+		case "$type" in
+			*cpu*|*soc*|*package*)
+				FAN_ZONE=$zone
+				FAN_ZONE_TYPE=$type
+				break
+				;;
+			*)
+				if [ -z "$fallback" ]; then
+					fallback=$zone
+				fi
+				;;
+		esac
+	done
+
+	if [ -z "$FAN_ZONE" ]; then
+		FAN_ZONE=$fallback
+		[ -n "$FAN_ZONE" ] || return 1
+		FAN_ZONE_TYPE=$(read_trimmed "$FAN_ZONE/type") || FAN_ZONE_TYPE=''
+	fi
+
+	FAN_ZONE_TEMP=$(read_number "$FAN_ZONE/temp") || FAN_ZONE_TEMP=''
+	FAN_ZONE_POLICY=$(read_trimmed "$FAN_ZONE/policy") || FAN_ZONE_POLICY=''
+
+	# Самая высокая trip-точка зоны — верхняя граница шкалы температуры в UI.
+	for trip in "$FAN_ZONE"/trip_point_*_temp; do
+		[ -r "$trip" ] || continue
+		temp=$(read_number "$trip") || continue
+		if [ -z "$FAN_ZONE_MAX_TRIP" ] || [ "$temp" -gt "$FAN_ZONE_MAX_TRIP" ]; then
+			FAN_ZONE_MAX_TRIP=$temp
+		fi
+	done
+
+	return 0
+}
+
+# Cooling device ядра: на BPI-R4 один узел pwm-fan, тип "pwm-fan".
+resolve_cooling() {
+	FAN_CDEV_NAME=''
+	FAN_CDEV_STATE=''
+	FAN_CDEV_MAX=''
+	preferred=''
+	fallback=''
+
+	for cdev in /sys/class/thermal/cooling_device*; do
+		[ -d "$cdev" ] || continue
+
+		type=$(read_trimmed "$cdev/type") || type=''
+		case "$type" in
+			*fan*)
+				;;
+			*)
+				continue
+				;;
+		esac
+
+		case "$type" in
+			*pwm*)
+				preferred=$cdev
+				break
+				;;
+			*)
+				if [ -z "$fallback" ]; then
+					fallback=$cdev
+				fi
+				;;
+		esac
+	done
+
+	cdev=${preferred:-$fallback}
+	[ -n "$cdev" ] || return 1
+
+	FAN_CDEV_NAME=$(read_trimmed "$cdev/type") || FAN_CDEV_NAME=''
+	FAN_CDEV_STATE=$(read_number "$cdev/cur_state") || FAN_CDEV_STATE=''
+	FAN_CDEV_MAX=$(read_number "$cdev/max_state") || FAN_CDEV_MAX=''
+
+	return 0
+}
+
+# Печатает состояние для LuCI/rpcd в виде key=value. Ничего не записывает.
+print_status() {
+	mode=$(read_mode)
+
+	resolve_pwm || true
+	resolve_thermal || true
+	resolve_cooling || true
+
+	pwm_supported=0
+	thermal_supported=0
+	if [ -n "$FAN_PWM" ]; then
+		pwm_supported=1
+	fi
+	if [ -n "$FAN_ZONE" ]; then
+		thermal_supported=1
+	fi
+
+	supported=0
+	if [ "$pwm_supported" = '1' ] || [ "$thermal_supported" = '1' ]; then
+		supported=1
+	fi
+
+	pwm_raw=''
+	pwm_percent=''
+	pwm_enable=''
+	pwm_writable=0
+	tach_available=0
+	tach_rpm=''
+
+	if [ "$pwm_supported" = '1' ]; then
+		pwm_raw=$(read_number "$FAN_PWM") || pwm_raw=''
+		if [ -n "$pwm_raw" ]; then
+			pwm_percent=$(( (pwm_raw * 100 + 127) / 255 ))
+		fi
+		if [ -n "$FAN_PWM_ENABLE" ]; then
+			pwm_enable=$(read_trimmed "$FAN_PWM_ENABLE") || pwm_enable=''
+		fi
+		if [ -w "$FAN_PWM" ]; then
+			pwm_writable=1
+		fi
+		if [ -n "$FAN_TACH" ]; then
+			tach_available=1
+			tach_rpm=$(read_number "$FAN_TACH") || tach_rpm=''
+		fi
+	fi
+
+	zone_temp_c=''
+	if [ -n "$FAN_ZONE_TEMP" ]; then
+		zone_temp_c=$(awk -v value="$FAN_ZONE_TEMP" 'BEGIN { printf "%.1f", value / 1000 }')
+	fi
+
+	zone_max_trip_c=''
+	if [ -n "$FAN_ZONE_MAX_TRIP" ]; then
+		zone_max_trip_c=$(awk -v value="$FAN_ZONE_MAX_TRIP" 'BEGIN { printf "%.1f", value / 1000 }')
+	fi
+
+	printf 'mode=%s\n' "$mode"
+	printf 'supported=%s\n' "$supported"
+	printf 'pwm_supported=%s\n' "$pwm_supported"
+	printf 'thermal_supported=%s\n' "$thermal_supported"
+	printf 'hwmon_name=%s\n' "$FAN_HWMON_NAME"
+	printf 'hwmon_path=%s\n' "$FAN_HWMON"
+	printf 'pwm_path=%s\n' "$FAN_PWM"
+	printf 'pwm_raw=%s\n' "$pwm_raw"
+	printf 'pwm_percent=%s\n' "$pwm_percent"
+	printf 'pwm_enable=%s\n' "$pwm_enable"
+	printf 'pwm_writable=%s\n' "$pwm_writable"
+	printf 'tach_available=%s\n' "$tach_available"
+	printf 'tach_rpm=%s\n' "$tach_rpm"
+	printf 'zone=%s\n' "$FAN_ZONE"
+	printf 'zone_type=%s\n' "$FAN_ZONE_TYPE"
+	printf 'zone_temp=%s\n' "$FAN_ZONE_TEMP"
+	printf 'zone_temp_c=%s\n' "$zone_temp_c"
+	printf 'zone_max_trip=%s\n' "$FAN_ZONE_MAX_TRIP"
+	printf 'zone_max_trip_c=%s\n' "$zone_max_trip_c"
+	printf 'thermal_policy=%s\n' "$FAN_ZONE_POLICY"
+	printf 'cooling_name=%s\n' "$FAN_CDEV_NAME"
+	printf 'cooling_state=%s\n' "$FAN_CDEV_STATE"
+	printf 'cooling_max=%s\n' "$FAN_CDEV_MAX"
+
+	return 0
+}
+
+# Единственная штатная запись: процент из UCI переводится в 0..255 и пишется
+# в pwm1. Вызывается только при mode=manual (проверка ниже).
+apply_manual() {
+	mode=$(read_mode)
+	if [ "$mode" != 'manual' ]; then
+		echo 'manual mode is disabled; PWM was not written' >&2
+		return 0
+	fi
+
+	percent=$(read_uci_uint manual_pwm) || percent=$DEFAULT_MANUAL_PWM
+	percent=$(clamp_uint "$percent" 0 100)
+	raw=$(( (percent * 255 + 50) / 100 ))
+
+	resolve_pwm || {
+		echo 'pwm-fan hwmon interface was not found' >&2
+		return 1
+	}
+
+	current=$(read_number "$FAN_PWM") || current=''
+	if [ "$current" = "$raw" ]; then
+		return 0
+	fi
+
+	printf '%s\n' "$raw" > "$FAN_PWM" || return 1
+	return 0
+}
+
+# Явная разовая запись сырого значения 0..255; тоже только в manual.
+set_pwm_raw() {
+	raw=$1
+	is_uint "$raw" || {
+		echo 'RAW must be an unsigned integer 0..255' >&2
+		return 1
+	}
+
+	mode=$(read_mode)
+	if [ "$mode" != 'manual' ]; then
+		echo 'refusing to write: set mode=manual in /etc/config/luci-fan first' >&2
+		return 1
+	fi
+
+	raw=$(clamp_uint "$raw" 0 255)
+	resolve_pwm || {
+		echo 'pwm-fan hwmon interface was not found' >&2
+		return 1
+	}
+
+	printf '%s\n' "$raw" > "$FAN_PWM" || return 1
+	return 0
+}
+
+usage() {
+	echo "usage: $0 sub-command"
+	echo 'where sub-command is one of:'
+	echo '      status        Print pwm-fan and thermal telemetry (read-only)'
+	echo '      apply         Apply manual_pwm from UCI if mode=manual'
+	echo '      pwm-set RAW   Write raw PWM 0..255 if mode=manual'
+}
+
+ACTION=${1:-}
+if [ "$#" -gt 0 ]; then
+	shift
+fi
+
+case "$ACTION" in
+	status)
+		print_status
+		;;
+	apply)
+		apply_manual
+		;;
+	pwm-set)
+		set_pwm_raw "$1"
+		;;
+	*)
+		usage
+		exit 1
+		;;
+esac

@@ -1,0 +1,33 @@
+#!/bin/sh /etc/rc.common
+# Управление вентилятором BPI-R4.
+#
+# Запись ШИМ выполняется только при явном mode=manual в /etc/config/luci-fan.
+# В режиме monitor (по умолчанию) скрипт не запускается и ничего не пишет:
+# телеметрию отдаёт rpcd-модуль luci.fan, вентилятором владеет ядро.
+# Демона нет: apply вызывается один раз при старте или изменении конфигурации.
+
+# shellcheck disable=SC2034
+START=20
+# shellcheck disable=SC2034
+STOP=89
+
+start() {
+	[ -x /usr/libexec/fan-control ] || return 0
+
+	mode=$(uci -q get 'luci-fan.@luci-fan[0].mode' 2>/dev/null)
+	[ "$mode" = 'manual' ] || return 0
+
+	/usr/libexec/fan-control apply >/dev/null 2>&1 || true
+	return 0
+}
+
+# Ничего не пишем: остановка сервиса не должна менять ШИМ (fail-safe —
+# вентилятор остаётся на последней ручной скважности, ядро вернёт свою
+# на следующем переходе trip-точки).
+stop() {
+	return 0
+}
+
+reload() {
+	start
+}

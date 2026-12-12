@@ -147,7 +147,6 @@ main() {
 	else
 		fetch_sources
 	fi
-	add_kernel_patches
 
 	cd openwrt
 
@@ -172,6 +171,16 @@ main() {
 		echo "==> autobuild.sh $PROFILE clean (filetime-кэш .ab/keep сохраняется)"
 		bash ../mtk-openwrt-feeds/autobuild/unified/autobuild.sh "$PROFILE" clean
 	fi
+
+	# Патчи кладём ПОСЛЕ clean и ДО prepare.
+	# autobuild clean делает `git checkout .`/`git clean -f -d` в том числе в
+	# mtk-openwrt-feeds, поэтому скопированные туда наши патчи (999-sfp-*,
+	# 999-eth-21) он удалял — и `--inc` собирался без них (в логе это строки
+	# «Удаление 25.12/files/target/linux/mediatek/patches-6.12/999-sfp-22-…»).
+	# Чистая сборка (без --inc) clean не запускает, поэтому там всё работало, а
+	# локальный --inc молча терял SFP-фиксы. Подоболочка возвращает cwd в
+	# openwrt: copy_patches пишет в mtk-openwrt-feeds относительно корня репо.
+	( cd "$REPO" && add_kernel_patches )
 
 	echo "==> autobuild.sh $PROFILE prepare"
 	bash ../mtk-openwrt-feeds/autobuild/unified/autobuild.sh "$PROFILE" prepare

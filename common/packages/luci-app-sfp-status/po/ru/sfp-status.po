@@ -1,0 +1,79 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-sfp-status\n"
+"PO-Revision-Date: 2026-12-12 22:00+0300\n"
+"Last-Translator: bpi-r4-deploy\n"
+"Language-Team: Russian\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "SFP"
+msgstr "SFP"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Module"
+msgstr "Модуль"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "SFP Name"
+msgstr "Модель SFP"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Temperature"
+msgstr "Температура"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "SFP Speed"
+msgstr "Скорость SFP"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Voltage"
+msgstr "Напряжение"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Bias Current"
+msgstr "Ток смещения"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "RX Power"
+msgstr "Мощность приёма"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "TX Power"
+msgstr "Мощность передачи"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Status"
+msgstr "Состояние"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Unavailable"
+msgstr "Недоступно"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "Interface"
+msgstr "Интерфейс"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "SFP Interfaces"
+msgstr "Интерфейсы SFP"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "ethtool is not installed"
+msgstr "ethtool не установлен"
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "No SFP DOM capable interface was detected."
+msgstr "Интерфейс с поддержкой SFP DOM не обнаружен."
+
+#: htdocs/luci-static/resources/view/status/include/15_sfp.js
+msgid "SFP DOM data is not available on the selected interface."
+msgstr "Данные SFP DOM недоступны на выбранном интерфейсе."
+
+#: root/usr/share/rpcd/acl.d/luci-app-sfp-status.json:3
+msgid "Grant UCI read and RPC access to LuCI app SFP status"
+msgstr "Доступ на чтение UCI и доступ по RPC к странице состояния SFP в LuCI"

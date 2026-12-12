@@ -1,0 +1,6 @@
+# Порты SFP+ Banana Pi BPI-R4: имена netdev заданы в DTS платы
+# (gmac2 — sfp-wan, gmac1 — sfp-lan). Пустой список включает автопоиск.
+config settings 'settings'
+	option overview_enabled '1'
+	list interfaces 'sfp-wan'
+	list interfaces 'sfp-lan'

@@ -1,0 +1,129 @@
+# Шаблон перевода luci-app-fan для bpi-r4-deploy.
+# Исходные строки — английские msgid в fan.js; переводы — в po/ru.
+# Лицензия пакета — Apache-2.0.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-fan 0.2.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-12 22:00+0300\n"
+"PO-Revision-Date: 2026-12-12 22:00+0300\n"
+"Last-Translator: bpi-r4-deploy\n"
+"Language-Team: Russian\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: htdocs/luci-static/resources/view/fan.js:12
+#: htdocs/luci-static/resources/view/fan.js:108
+#: htdocs/luci-static/resources/view/fan.js:157
+msgid "Manual"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:12
+#: htdocs/luci-static/resources/view/fan.js:108
+#: htdocs/luci-static/resources/view/fan.js:156
+msgid "Kernel control"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:108
+msgid "Status unavailable"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:108
+msgid "Unsupported device"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:109
+msgid "Device unavailable"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:112
+msgid "Unable to read fan status. Retrying automatically."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:113
+msgid ""
+"No pwm-fan hwmon interface was detected. The kernel may still control the "
+"fan."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:114
+msgid "Manual mode requires write access to pwm1."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:115
+msgid ""
+"Manual mode writes PWM directly and may conflict with the kernel thermal "
+"governor."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:116
+msgid "No tachometer input: RPM is not measured."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:122
+msgid "Measured speed"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:122
+msgid "Speed unavailable"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:155
+msgid "Control mode"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:156
+msgid "Read-only telemetry; the kernel thermal governor controls the fan."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:157
+msgid "Write PWM directly; may conflict with the kernel governor."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:165
+msgid "Manual PWM (%)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:165
+msgid "0 stops the fan; 100 uses maximum PWM. Applied only in manual mode."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:174
+msgid "Status refresh interval (seconds)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:174
+msgid "How often the page refreshes status."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:177
+msgid "Basic settings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:187
+msgid "Fan Control"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:188
+#, javascript-format
+msgid "Refresh every %s seconds"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:190
+msgid "RPM"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:191
+msgid "CPU temperature"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:192
+msgid "PWM duty"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:193
+msgid "Kernel thermal"
+msgstr ""

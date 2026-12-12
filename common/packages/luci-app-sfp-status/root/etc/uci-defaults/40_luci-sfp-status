@@ -1,0 +1,20 @@
+#!/bin/sh
+# Первичная настройка luci-app-sfp-status на Banana Pi BPI-R4.
+# Порты SFP+ по умолчанию — sfp-wan и sfp-lan (имена netdev из нашего DTS);
+# список задаётся один раз, ручная правка /etc/config/sfp-status сохраняется.
+[ -f /usr/libexec/rpcd/luci.sfp-status ] && chmod 0755 /usr/libexec/rpcd/luci.sfp-status
+rm -rf /tmp/luci-sfp-status
+
+# Миграция с версии апстрима: там был единственный необязательный интерфейс.
+uci -q delete sfp-status.settings.interface
+
+if [ -z "$(uci -q get sfp-status.settings.interfaces)" ]; then
+	uci -q add_list sfp-status.settings.interfaces='sfp-wan'
+	uci -q add_list sfp-status.settings.interfaces='sfp-lan'
+fi
+
+uci -q commit sfp-status
+rm -rf /var/luci-modulecache/
+rm -f /var/luci-indexcache.*
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload
+exit 0

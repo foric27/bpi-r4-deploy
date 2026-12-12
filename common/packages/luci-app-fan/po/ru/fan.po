@@ -1,0 +1,101 @@
+# Перевод luci-app-fan для bpi-r4-deploy (BPI-R4).
+# Исходные строки — английские msgid в fan.js и menu.d; здесь — русский текст.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-fan 0.2.0\n"
+"PO-Revision-Date: 2026-12-12 22:00+0300\n"
+"Last-Translator: bpi-r4-deploy\n"
+"Language-Team: Russian\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Manual"
+msgstr "Ручной"
+
+msgid "Kernel control"
+msgstr "Управление ядра"
+
+msgid "Status unavailable"
+msgstr "Статус недоступен"
+
+msgid "Unsupported device"
+msgstr "Устройство не поддерживается"
+
+msgid "Device unavailable"
+msgstr "Устройство не определено"
+
+msgid "Unable to read fan status. Retrying automatically."
+msgstr "Не удалось прочитать состояние вентилятора. Повтор будет выполнен автоматически."
+
+msgid ""
+"No pwm-fan hwmon interface was detected. The kernel may still control the "
+"fan."
+msgstr ""
+"Интерфейс hwmon для pwm-fan не обнаружен. Вентилятором может по-прежнему "
+"управлять ядро."
+
+msgid "Manual mode requires write access to pwm1."
+msgstr "Ручному режиму нужен доступ на запись в pwm1."
+
+msgid ""
+"Manual mode writes PWM directly and may conflict with the kernel thermal "
+"governor."
+msgstr ""
+"Ручной режим пишет ШИМ напрямую и может конфликтовать с термоуправлением "
+"ядра."
+
+msgid "No tachometer input: RPM is not measured."
+msgstr "Входа тахометра нет: обороты не измеряются."
+
+msgid "Measured speed"
+msgstr "Измеренная скорость"
+
+msgid "Speed unavailable"
+msgstr "Скорость недоступна"
+
+msgid "Control mode"
+msgstr "Режим управления"
+
+msgid "Read-only telemetry; the kernel thermal governor controls the fan."
+msgstr "Только телеметрия; вентилятором управляет терморегулятор ядра."
+
+msgid "Write PWM directly; may conflict with the kernel governor."
+msgstr "Прямая запись ШИМ; возможен конфликт с терморегулятором ядра."
+
+msgid "Manual PWM (%)"
+msgstr "Ручная скважность ШИМ (%)"
+
+msgid "0 stops the fan; 100 uses maximum PWM. Applied only in manual mode."
+msgstr "0 — вентилятор остановлен, 100 — максимум ШИМ. Применяется только в ручном режиме."
+
+msgid "Status refresh interval (seconds)"
+msgstr "Интервал обновления статуса (с)"
+
+msgid "How often the page refreshes status."
+msgstr "Как часто страница обновляет состояние."
+
+msgid "Basic settings"
+msgstr "Основные настройки"
+
+msgid "Fan Control"
+msgstr "Управление вентилятором"
+
+#, javascript-format
+msgid "Refresh every %s seconds"
+msgstr "Обновление каждые %s с"
+
+msgid "RPM"
+msgstr "об/мин"
+
+msgid "PWM duty"
+msgstr "Скважность ШИМ"
+
+msgid "CPU temperature"
+msgstr "Температура CPU"
+
+msgid "Kernel thermal"
+msgstr "Термоуправление ядра"

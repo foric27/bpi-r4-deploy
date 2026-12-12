@@ -1,0 +1,19 @@
+#!/bin/sh
+# Первый старт luci-app-fan: безопасные значения для BPI-R4.
+# Запись ШИМ не включается: mode=monitor, сервис только разрешён (enable),
+# но в monitor-режиме его start ничего не делает.
+
+if ! uci -q get 'luci-fan.@luci-fan[0]' >/dev/null 2>&1; then
+	uci -q add luci-fan luci-fan >/dev/null 2>&1
+fi
+
+uci -q get 'luci-fan.@luci-fan[0].mode' >/dev/null 2>&1 || uci -q set 'luci-fan.@luci-fan[0].mode=monitor'
+uci -q get 'luci-fan.@luci-fan[0].manual_pwm' >/dev/null 2>&1 || uci -q set 'luci-fan.@luci-fan[0].manual_pwm=50'
+uci -q get 'luci-fan.@luci-fan[0].poll_interval' >/dev/null 2>&1 || uci -q set 'luci-fan.@luci-fan[0].poll_interval=5'
+uci -q commit luci-fan >/dev/null 2>&1
+
+# Сервис нужен только для применения manual на загрузке; в monitor он no-op.
+/etc/init.d/luci-fan enable 2>/dev/null
+/etc/init.d/luci-fan start 2>/dev/null || true
+
+exit 0
