@@ -4,7 +4,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-fan 0.2.0\n"
-"PO-Revision-Date: 2026-12-12 22:00+0300\n"
+"PO-Revision-Date: 2026-12-13 15:00+0300\n"
 "Last-Translator: bpi-r4-deploy\n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -63,17 +63,33 @@ msgstr "Только телеметрия; вентилятором управл
 msgid "Write PWM directly; may conflict with the kernel governor."
 msgstr "Прямая запись ШИМ; возможен конфликт с терморегулятором ядра."
 
-msgid "Manual PWM (%)"
-msgstr "Ручная скважность ШИМ (%)"
+msgid "PWM duty (%)"
+msgstr "Скважность ШИМ, %"
 
-msgid "0 stops the fan; 100 uses maximum PWM. Applied only in manual mode."
-msgstr "0 — вентилятор остановлен, 100 — максимум ШИМ. Применяется только в ручном режиме."
+msgid "0 stops the fan; 100 uses maximum PWM."
+msgstr "0 — вентилятор остановлен, 100 — максимум ШИМ."
 
-msgid "Status refresh interval (seconds)"
-msgstr "Интервал обновления статуса (с)"
+msgid "The kernel thermal governor controls the fan; the slider is disabled."
+msgstr "Вентилятором управляет терморегулятор ядра; ползунок отключён."
 
-msgid "How often the page refreshes status."
-msgstr "Как часто страница обновляет состояние."
+msgid "Apply"
+msgstr "Применить"
+
+msgid "Applying…"
+msgstr "Применение…"
+
+#, javascript-format
+msgid "Apply failed: %s"
+msgstr "Не удалось применить: %s"
+
+msgid "unknown error"
+msgstr "неизвестная ошибка"
+
+msgid "Settings applied."
+msgstr "Настройки применены."
+
+msgid "request failed"
+msgstr "запрос не выполнен"
 
 msgid "Basic settings"
 msgstr "Основные настройки"

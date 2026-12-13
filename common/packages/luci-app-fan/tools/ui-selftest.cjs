@@ -16,16 +16,28 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../htdocs/luci-static/resources/view/fan.js'), 'utf8');
 const frames = new Map();
 let id = 0, removed = 0;
+const rpcCalls = [];
+let applyResponse = () => Promise.resolve({});
 const document = { hidden: false, documentElement: {}, body: {}, removeEventListener() {} };
 const sandbox = {
  document, window: { removeEventListener() {} }, console,
  _: s => s, E() {}, form: {}, uci: {}, L: {},
- rpc: { declare: () => () => Promise.resolve({}) },
+ rpc: {
+  declare: definition => (...args) => {
+   if (definition.method === 'apply') {
+    rpcCalls.push(args);
+    return applyResponse(...args);
+   }
+   return Promise.resolve({});
+  }
+ },
  view: { extend: value => value }, poll: { remove() { removed++; } },
  requestAnimationFrame(callback) { frames.set(++id, callback); return id; },
  cancelAnimationFrame(value) { frames.delete(value); }
 };
-const view = vm.runInNewContext('(function(){' + source + '\n})()', sandbox);
+const viewContext = vm.createContext(sandbox);
+vm.runInContext('String.prototype.format = function() { let i = 0, args = arguments; return this.replace(/%[sd]/g, () => args[i++]); };', viewContext);
+const view = vm.runInContext('(function(){' + source + '\n})()', viewContext);
 view.disposed = false;
 view.root = { isConnected: true };
 view.motion = { matches: false, removeEventListener() {} };
@@ -52,15 +64,16 @@ const modeCss = style.split('\n')
 
 assert.ok(!/font-size:0(?:[;!}]|$)/.test(style), 'no font-size:0 in page CSS');
 assert.ok(!/repeat\(3/.test(modeCss), 'mode block has no hard three-column grid');
-assert.match(style, /\.lf-page \.cbi-section-node\{[^}]*display:flex[^}]*flex-direction:column/, 'settings are a single-column flex flow');
 assert.match(style, /\.lf-page \.lf-mode-group\{[^}]*display:flex[^}]*flex-wrap:wrap/, 'mode group wraps');
-assert.ok(!/\.lf-page \.cbi-section-node\{[^}]*grid-template-columns/.test(style), 'settings are no longer a grid');
 assert.match(style, /\.lf-page \.lf-mode-group>\.cbi-radio\{[^}]*flex:1 1 240px[^}]*min-width:0[^}]*height:auto[^}]*overflow:visible[^}]*white-space:normal/, 'mode cards grow to fit their text');
 const modeCardRule = style.match(/\.lf-page \.lf-mode-group>\.cbi-radio\{([^}]*)\}/);
 assert.ok(modeCardRule, 'mode card rule exists');
 assert.ok(!/height:\d/.test(modeCardRule[1]), 'mode card has no fixed height');
 assert.match(style, /\.lf-page \.lf-mode-group small\{[^}]*white-space:normal[^}]*overflow-wrap:anywhere[^}]*hyphens:auto/, 'card description wraps');
-assert.match(style, /\.lf-page \.cbi-value-description\{[^}]*clear:both[^}]*white-space:normal[^}]*overflow-wrap:anywhere/, 'field description cannot overlap the next row');
+assert.match(style, /\.lf-page \.lf-settings\{[^}]*display:grid[^}]*gap:18px/, 'settings card is a grid');
+assert.match(style, /\.lf-page \.lf-pwm-row\{[^}]*display:flex[^}]*align-items:center/, 'PWM slider and value share a row');
+assert.match(style, /\.lf-page \.lf-apply\{[^}]*background:var\(--purple\)/, 'apply button is styled');
+assert.match(style, /\.lf-page \.lf-pwm-row input\[type=range\]:disabled\{[^}]*cursor:not-allowed/, 'disabled slider is visibly disabled');
 assert.match(style, /\.lf-page \.lf-note\.lf-error\{color:#d14462\}/, 'error styling is opt-in for the note');
 assert.match(style, /@media\(max-width:720px\)\{[^\n]*\.lf-page \.lf-mode-group>\.cbi-radio\{flex:1 1 100%/, 'mobile: one mode card per row');
 
@@ -70,6 +83,9 @@ function FakeNode(tag, attrs, children) {
  this.attrs = attrs || {};
  this.childNodes = [];
  this.nodeType = 1;
+ this.dataset = {};
+ this.style = {};
+ this.listeners = {};
  for (const child of [].concat(children || []))
   this.appendChild(child);
 }
@@ -103,10 +119,26 @@ Object.defineProperty(FakeNode.prototype, 'classList', {
    },
    contains(name) {
     return (self.attrs.class || '').split(/\s+/).includes(name);
+   },
+   toggle(name, force) {
+    const enabled = force === undefined ? !this.contains(name) : !!force;
+    if (enabled)
+     this.add(name);
+    else
+     self.attrs.class = (self.attrs.class || '').split(/\s+/).filter(c => c && c !== name).join(' ');
+    return enabled;
    }
   };
  }
 });
+FakeNode.prototype.addEventListener = function(type, handler) {
+ (this.listeners[type] = this.listeners[type] || []).push(handler);
+};
+FakeNode.prototype.dispatch = function(type) {
+ for (const handler of this.listeners[type] || [])
+  handler.call(this, { type, target: this, currentTarget: this });
+};
+FakeNode.prototype.removeAttribute = function(name) { delete this.attrs[name]; };
 FakeNode.prototype.cloneNode = function() {
  const copy = new FakeNode(this.tag, { ...this.attrs });
  return copy;
@@ -125,6 +157,39 @@ FakeNode.prototype.querySelectorAll = function(selector) {
   walk(child);
  return out;
 };
+Object.defineProperty(FakeNode.prototype, 'firstChild', {
+ get() { return this.childNodes[0]; }
+});
+Object.defineProperty(FakeNode.prototype, 'textContent', {
+ get() { return this.childNodes.map(node => node.textContent).join(''); },
+ set(value) {
+  this.childNodes = [];
+  if (value !== '' && value != null)
+   this.appendChild(String(value));
+ }
+});
+Object.defineProperty(FakeNode.prototype, 'value', {
+ get() { return this.attrs.value == null ? '' : String(this.attrs.value); },
+ set(value) { this.attrs.value = String(value); }
+});
+Object.defineProperty(FakeNode.prototype, 'checked', {
+ get() { return 'checked' in this.attrs; },
+ set(value) {
+  if (value)
+   this.attrs.checked = '';
+  else
+   delete this.attrs.checked;
+ }
+});
+Object.defineProperty(FakeNode.prototype, 'disabled', {
+ get() { return 'disabled' in this.attrs; },
+ set(value) {
+  if (value)
+   this.attrs.disabled = '';
+  else
+   delete this.attrs.disabled;
+ }
+});
 
 function E(tag, attrs, children) { return new FakeNode(tag, attrs, children); }
 
@@ -260,12 +325,63 @@ assert.equal(view.note.textContent, 'No tachometer input — PWM duty is shown.'
 assert.equal(view.note.className, 'lf-note lf-muted');
 assert.equal(view.animation.state, 'running');
 
-view.poller = () => {}; const animation = view.animation; view.cleanup();
-assert.equal(removed, 1);
-assert.equal(animation.state, 'cancelled');
-assert.equal(view.animation, null);
-assert(view.disposed);
+/* ---------- Контролы без CBI: свои DOM-узлы и кнопка «Применить» ---------- */
+sandbox.E = E;
+view.buildSettings();
+assert.equal(view.modeCards.length, 2, 'two mode cards');
+assert.equal(view.modeInputs.length, 2, 'two mode inputs');
+assert.ok(view.modeCards[0].classList.contains('cbi-radio'));
+assert.equal(view.modeInputs[0].checked, true, 'monitor is preselected');
+assert.equal(view.modeInputs[1].checked, false);
+assert.equal(view.pwmInput.disabled, true, 'monitor: PWM slider disabled');
+assert.match(view.pwmHint.textContent, /kernel thermal governor/);
+assert.equal(view.applyButton.textContent, 'Apply');
+assert.ok(view.applyButton.classList.contains('lf-apply'));
+assert.equal(view.pwmOutput.textContent, '50%');
 
-console.log('PASS CSS: single-column settings, wrapping mode cards, no fixed height, neutral note');
-console.log(domReport);
-console.log('PASS fan monitor/manual states, tach fallback (PWM), note severity, failure recovery and cleanup');
+view.modeInputs[0].checked = false;
+view.modeInputs[1].checked = true;
+view.modeInputs[1].dispatch('change');
+assert.equal(view.pwmInput.disabled, false, 'manual: PWM slider enabled');
+assert.match(view.pwmHint.textContent, /0 stops the fan/);
+
+view.pwmInput.value = '80';
+view.pwmInput.dispatch('input');
+assert.equal(view.pwmOutput.textContent, '80%');
+assert.equal(view.dirty, true);
+
+(async () => {
+ applyResponse = () => Promise.resolve({ ...kernelStatus, ok: true, mode: 'manual', manual_pwm: 80 });
+ const applied = view.applySettings();
+ assert.deepEqual(rpcCalls[rpcCalls.length - 1], ['manual', 80], 'apply gets mode and pwm');
+ assert.equal(view.applyButton.disabled, true, 'button is disabled while applying');
+ await applied;
+ assert.equal(view.applyNote.textContent, 'Settings applied.');
+ assert.equal(view.applyNote.className, 'lf-apply-note lf-success');
+ assert.equal(view.applyButton.disabled, false);
+ assert.equal(view.pwmInput.value, '80');
+ assert.equal(view.pwmInput.disabled, false);
+
+ applyResponse = () => Promise.resolve({ ok: false, error: 'pwm must be an integer between 0 and 100' });
+ view.pwmInput.value = '150';
+ await view.applySettings();
+ assert.deepEqual(rpcCalls[rpcCalls.length - 1], ['manual', 100], 'slider value is clamped');
+ assert.match(view.applyNote.textContent, /Apply failed: pwm must be/);
+ assert.equal(view.applyNote.className, 'lf-apply-note lf-error');
+
+ applyResponse = () => Promise.reject({ message: 'ubus timeout' });
+ await view.applySettings();
+ assert.match(view.applyNote.textContent, /ubus timeout/);
+ assert.equal(view.applyNote.className, 'lf-apply-note lf-error');
+
+ view.poller = () => {}; const animation = view.animation; view.cleanup();
+ assert.equal(removed, 1);
+ assert.equal(animation.state, 'cancelled');
+ assert.equal(view.animation, null);
+ assert(view.disposed);
+
+ console.log('PASS CSS: settings card, wrapping mode cards, disabled slider, apply button');
+ console.log(domReport);
+ console.log('PASS fan monitor/manual states, tach fallback (PWM), note severity, failure recovery and cleanup');
+ console.log('PASS UI controls without CBI: mode cards, PWM slider, apply RPC (success/backend error/ubus error)');
+})();

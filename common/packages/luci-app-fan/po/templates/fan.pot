@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-fan 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 22:00+0300\n"
-"PO-Revision-Date: 2026-12-12 22:00+0300\n"
+"POT-Creation-Date: 2026-12-13 15:00+0300\n"
+"PO-Revision-Date: 2026-12-13 15:00+0300\n"
 "Last-Translator: bpi-r4-deploy\n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -79,20 +79,41 @@ msgstr ""
 msgid "Write PWM directly; may conflict with the kernel governor."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/fan.js:165
-msgid "Manual PWM (%)"
+#: htdocs/luci-static/resources/view/fan.js:196
+msgid "PWM duty (%)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/fan.js:165
-msgid "0 stops the fan; 100 uses maximum PWM. Applied only in manual mode."
+#: htdocs/luci-static/resources/view/fan.js:202
+msgid "0 stops the fan; 100 uses maximum PWM."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/fan.js:174
-msgid "Status refresh interval (seconds)"
+#: htdocs/luci-static/resources/view/fan.js:202
+msgid "The kernel thermal governor controls the fan; the slider is disabled."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/fan.js:174
-msgid "How often the page refreshes status."
+#: htdocs/luci-static/resources/view/fan.js:225
+msgid "Apply"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:215
+msgid "Applying…"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:222
+#, javascript-format
+msgid "Apply failed: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:222
+msgid "unknown error"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:227
+msgid "Settings applied."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:235
+msgid "request failed"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:177

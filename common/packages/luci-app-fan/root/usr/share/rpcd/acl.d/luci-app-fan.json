@@ -1,6 +1,6 @@
 {
 	"luci-app-fan": {
-		"description": "Grant read-only runtime and UCI access for luci-app-fan",
+		"description": "Grant runtime, UCI and fan-control access for luci-app-fan",
 		"read": {
 			"ubus": {
 				"luci.fan": [ "getStatus" ]
@@ -8,6 +8,9 @@
 			"uci": [ "luci-fan" ]
 		},
 		"write": {
+			"ubus": {
+				"luci.fan": [ "apply" ]
+			},
 			"uci": [ "luci-fan" ]
 		}
 	}

@@ -2,8 +2,9 @@
 # rpcd-модуль luci.fan: отдаёт LuCI состояние вентилятора.
 #
 # Основа — luci.fan из luci-app-fan (MedyMa/luci-app, Apache-2.0).
-# Изменения для bpi-r4-deploy: метод только читает sysfs (через fan-control
-# status) и UCI; режимы smart/turbo и запись trip points удалены.
+# Изменения для bpi-r4-deploy: getStatus только читает sysfs (через
+# fan-control status) и UCI; apply сохраняет режим/скважность и применяет ШИМ
+# только в manual. Режимы smart/turbo и запись trip points удалены.
 
 JSHN_LIB="${IPKG_INSTROOT}/usr/share/libubox/jshn.sh"
 # shellcheck disable=SC1090
@@ -187,14 +188,124 @@ get_status() {
 	json_add_string cooling_state "$COOLING_STATE"
 	json_add_string cooling_max "$COOLING_MAX"
 	json_add_string error "$ERROR"
+	if [ "$1" = 'ok' ]; then
+		json_add_boolean ok 1
+	fi
 	json_dump
 	json_cleanup
+}
+
+# Ошибка apply: конфиг и PWM не трогаются, ответ понятен LuCI.
+json_error() {
+	json_init
+	json_add_boolean ok 0
+	json_add_string error "$1"
+	json_dump
+	json_cleanup
+}
+
+# rpcd передаёт аргументы метода JSON-объектом в stdin.
+read_input() {
+	input=''
+	read -r input || true
+	[ -n "$input" ] || input='{}'
+	printf '%s' "$input"
+}
+
+# Сохраняет режим и скважность в UCI и применяет ШИМ только в manual.
+# Оба поля JSON необязательны: отсутствующее берётся из UCI.
+apply_settings() {
+	input=$(read_input)
+	# json_load() в jshn.sh теряет код возврата jshn: пустой вывод после
+	# ошибки разбора даёт eval с кодом 0. Поэтому сначала проверяем JSON
+	# отдельным вызовом jshn, затем загружаем гарантированно валидный объект.
+	if ! jshn -r "$input" >/dev/null 2>&1; then
+		json_error 'invalid JSON payload'
+		return 0
+	fi
+	json_load "$input"
+
+	requested_mode=''
+	requested_pwm=''
+	mode_present=1
+	pwm_present=1
+	if json_get_type value_type mode; then
+		mode_present=0
+		json_get_var requested_mode mode
+	fi
+	if json_get_type value_type pwm; then
+		pwm_present=0
+		json_get_var requested_pwm pwm
+	fi
+	json_cleanup
+
+	if [ "$mode_present" = '0' ]; then
+		case "$requested_mode" in
+			monitor|manual)
+				MODE=$requested_mode
+				;;
+			*)
+				json_error 'mode must be "monitor" or "manual"'
+				return 0
+				;;
+		esac
+	else
+		MODE=$(read_mode)
+	fi
+
+	if [ "$pwm_present" = '0' ]; then
+		is_uint "$requested_pwm" || {
+			json_error 'pwm must be an integer between 0 and 100'
+			return 0
+		}
+		# Ведущие нули убираем: 080 — это 80, а не восьмеричное число.
+		requested_pwm=$(printf '%s' "$requested_pwm" | sed 's/^0*//')
+		[ -n "$requested_pwm" ] || requested_pwm=0
+		if [ "$requested_pwm" -gt 100 ]; then
+			json_error 'pwm must be an integer between 0 and 100'
+			return 0
+		fi
+		PWM=$requested_pwm
+	else
+		PWM=$(read_uci_uint manual_pwm) || PWM=$DEFAULT_MANUAL_PWM
+		PWM=$(clamp_uint "$PWM" 0 100)
+	fi
+
+	if ! uci -q set "luci-fan.@luci-fan[0].mode=$MODE"; then
+		json_error 'failed to update UCI'
+		return 0
+	fi
+	if ! uci -q set "luci-fan.@luci-fan[0].manual_pwm=$PWM"; then
+		json_error 'failed to update UCI'
+		return 0
+	fi
+	if ! uci -q commit luci-fan; then
+		json_error 'failed to commit UCI'
+		return 0
+	fi
+
+	if [ "$MODE" = 'manual' ]; then
+		if [ ! -x "$FAN_CONTROL" ]; then
+			json_error 'fan-control is not available'
+			return 0
+		fi
+		if ! "$FAN_CONTROL" apply >/dev/null 2>&1; then
+			json_error 'failed to apply PWM'
+			return 0
+		fi
+	fi
+
+	get_status ok
 }
 
 case "$1" in
 	list)
 		json_init
 		json_add_object getStatus
+		json_close_object
+		json_add_object apply
+		json_add_string mode mode
+		json_add_string pwm pwm
 		json_close_object
 		json_dump
 		json_cleanup
@@ -203,6 +314,9 @@ case "$1" in
 		case "$2" in
 			getStatus)
 				get_status
+				;;
+			apply)
+				apply_settings
 				;;
 		esac
 		;;
