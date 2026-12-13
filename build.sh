@@ -202,6 +202,16 @@ main() {
 	rm -rf tmp/info
 	rm -f tmp/.packageinfo tmp/.config-package.in tmp/.packagedeps \
 		tmp/.packageauxvars tmp/.packageusergroup
+	# Метка времени сборки. OpenWrt берёт SOURCE_DATE_EPOCH из даты коммита
+	# (scripts/get_source_date_epoch.sh) и ставит её же как mtime файлов в
+	# образе. Тогда Last-Modified статики LuCI не меняется от сборки к сборке,
+	# и браузер показывает старую страницу даже после прошивки (так было с
+	# view/fan.js). version.date в корне дерева переопределяет значение на
+	# текущее время сборки: содержимое файлов от этого не меняется, но кэш
+	# браузера инвалидируется. Файл создаётся после autobuild clean (иначе его
+	# удалил бы git clean) и до make.
+	date +%s >version.date
+
 
 	# Гигиена staging: часть пакетов при пересборке накапливает мусор в build_dir,
 	# и он попадает в образ. ca-certificates дописывает дубли *_2.crt, *_3.crt

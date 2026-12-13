@@ -49,6 +49,12 @@ fi
 exit 0
 endef
 
+# Не минифицировать JS: в конце файлов add_files() дописывает метку сборки
+# (комментарий). Минификатор её вырезает, файл не меняется между сборками —
+# и браузер держит старую страницу LuCI по Last-Modified. Без минификации
+# метка сохраняется, содержимое меняется, кэш инвалидируется.
+LUCI_MINIFY_JS:=0
+
 include $(TOPDIR)/feeds/luci/luci.mk
 
 # call BuildPackage - OpenWrt buildroot signature

@@ -238,6 +238,34 @@ add_files() {
 	# (rm -rf tmp/info), иначе mtime-кэш не увидит новые пакеты.
 	if [ -d "$REPO/common/packages" ]; then
 		copy_tree_p "$REPO/common/packages" package
+		# Свежий mtime для файлов наших пакетов. copy_tree_p использует cp -p и
+		# тащит mtime из репозитория, а его значение уезжает в образ и в заголовок
+		# Last-Modified статики LuCI. Если mtime не меняется от сборки к сборке,
+		# браузер считает кэш свежим (эвристика по Last-Modified) и показывает
+		# старую страницу даже после прошивки — так было с view/fan.js.
+		for pkgdir in package/luci-app-*; do
+			[ -d "$pkgdir" ] || continue
+			pkgname=${pkgdir#package/}
+			find "$pkgdir" -type f -exec touch {} +
+			# apk ставит файлы с временем из get_source_date_epoch.sh, а для
+			# каталога пакета он берёт дату коммита OpenWrt (в нашем случае
+			# 2026-12-05). В итоге Last-Modified статики LuCI не менялся от
+			# сборки к сборке, и браузер показывал старую страницу. Штатный
+			# способ переопределить время — файл version.date в каталоге пакета.
+			date +%s >"$pkgdir/version.date"
+			# apk не переустанавливает файл, если его содержимое не изменилось,
+			# и старый mtime остаётся в образе. Поэтому в конец каждого .js
+			# добавляем метку сборки: содержимое меняется, файл переписывается,
+			# Last-Modified обновляется и браузер перезапрашивает страницу LuCI.
+			build_stamp=$(date +%s)
+			find "$pkgdir" -name '*.js' -type f -exec \
+				sh -c 'printf "\n/* build %s */\n" "$1" >>"$2"' _ "$build_stamp" {} \;
+			# Форсируем переупаковку: при неизменном Makefile OpenWrt не
+			# пересобирает пакет, и в образе остаётся файл со старым mtime —
+			# тогда Last-Modified статики не меняется и браузер держит кэш.
+			# Наши пакеты маленькие, пересборка занимает секунды.
+			rm -rf build_dir/target-*"/$pkgname" 2>/dev/null || true
+		done
 	fi
 }
 
