@@ -60,15 +60,11 @@ msgid ""
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:116
-msgid "No tachometer input: RPM is not measured."
+msgid "No tachometer input — PWM duty is shown."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:122
 msgid "Measured speed"
-msgstr ""
-
-#: htdocs/luci-static/resources/view/fan.js:122
-msgid "Speed unavailable"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:155
@@ -114,6 +110,10 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:190
 msgid "RPM"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:122
+msgid "PWM"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:191

@@ -32,22 +32,22 @@ var style = `
 .lf-page .cbi-map>h2,.lf-page .cbi-section>h3{display:none}.lf-page .cbi-map::before{content:attr(data-heading);display:block;font-size:18px;font-weight:650;margin-bottom:18px}
 
 .lf-page .cbi-section{margin:0!important;padding:0!important;border:0!important;background:none!important;box-shadow:none!important}
-.lf-page .cbi-section-node{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:0!important;padding:0!important}
+.lf-page .cbi-section-node{display:flex;flex-direction:column;gap:20px;margin:0!important;padding:0!important}
 .lf-page .cbi-value{display:block;margin:0!important;padding:0!important;border:0!important;background:none!important;min-width:0}
 .lf-page .cbi-value-title{float:none!important;width:auto!important;display:block!important;text-align:left!important;padding:0!important;margin:0 0 8px!important;font-size:14px;font-weight:600;color:inherit}
-.lf-page .cbi-value-field{display:block!important;margin:0!important;width:auto!important;padding:0!important}.lf-page .cbi-value-description{font-size:12px;line-height:1.5;color:var(--muted);padding-top:7px}
-.lf-page [data-name=enabled],.lf-page [data-name=mode]{grid-column:1/-1}
+.lf-page .cbi-value-field{display:block!important;margin:0!important;width:auto!important;padding:0!important}.lf-page .cbi-value-description{clear:both;position:relative;margin:6px 0 0!important;padding:7px 0 0 1.45em;font-size:12px;line-height:1.45;color:var(--muted);white-space:normal;overflow-wrap:anywhere}.lf-page .cbi-value-description::before{left:0!important}
+.lf-page [data-name=enabled],.lf-page [data-name=mode]{width:100%;min-width:0}
 .lf-page [data-name=enabled]{display:flex;align-items:center;justify-content:space-between;gap:16px}.lf-page [data-name=enabled] .cbi-value-title{margin:0!important}
 .lf-page input[type=text],.lf-page input[type=number]{width:100%!important;max-width:none!important;min-height:44px!important;font:inherit!important;font-size:16px!important;color:inherit!important;background:var(--soft)!important;border:1px solid var(--line)!important;border-radius:11px!important;padding:10px 13px!important;box-shadow:none!important}
 .lf-page .cbi-checkbox input[type=checkbox]{appearance:none!important;-webkit-appearance:none!important;position:relative!important;display:block!important;opacity:1!important;width:45px!important;height:26px!important;margin:0!important;background:#8e97a1!important;border:0!important;border-radius:999px!important;cursor:pointer}
 .lf-page .cbi-checkbox input:checked{background:var(--purple)!important}.lf-page .cbi-checkbox input::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;background:#fff;border-radius:50%;transition:transform .2s ease-out}.lf-page .cbi-checkbox input:checked::after{transform:translateX(19px)}.lf-page .cbi-checkbox>label{display:none!important}
- .lf-page [data-name=mode] .cbi-value-field>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:0}.lf-page [data-name=mode] .cbi-radio{position:relative;display:block!important;border:1px solid var(--line);border-radius:16px;background:var(--soft);padding:13px 15px;min-width:0;font-size:14px}.lf-page [data-name=mode] .cbi-radio:has(input:checked){border-color:var(--purple);color:var(--purple)}.lf-page [data-name=mode] .cbi-radio>input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}.lf-page [data-name=mode] .cbi-radio>label{display:none}.lf-page [data-name=mode] .cbi-radio>span{display:block;pointer-events:none}.lf-page [data-name=mode] small{display:block;font-size:12px;color:var(--muted);margin-top:3px}.lf-page [data-name=mode] .cbi-radio:focus-within{outline:2px solid var(--purple);outline-offset:3px}
+ .lf-page .lf-mode-group{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px;font-size:14px}.lf-page .lf-mode-group>.cbi-radio{position:relative;display:block!important;flex:1 1 240px;min-width:0;height:auto;overflow:visible;white-space:normal;border:1px solid var(--line);border-radius:16px;background:var(--soft);padding:13px 15px;font-size:14px}.lf-page .lf-mode-group>.cbi-radio:has(input:checked){border-color:var(--purple);color:var(--purple)}.lf-page .lf-mode-group>.cbi-radio>input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}.lf-page .lf-mode-group>.cbi-radio>label{display:none}.lf-page .lf-mode-group>.cbi-radio>span{display:block;pointer-events:none;white-space:normal;overflow-wrap:anywhere}.lf-page .lf-mode-group small{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--muted);white-space:normal;overflow-wrap:anywhere;hyphens:auto}.lf-page .lf-mode-group>.cbi-radio:focus-within{outline:2px solid var(--purple);outline-offset:3px}
 .lf-page input[type=radio],.lf-page input[type=range]{accent-color:var(--purple)}.lf-page input[type=range]{width:100%}.lf-page input:disabled{opacity:.65;cursor:default}.lf-page .range-value{font-weight:600;color:var(--purple)}.lf-page .cbi-section-node>.hidden{display:none!important}
-.lf-page .lf-chip[data-state=running]{min-width:120px;justify-content:center;padding:6px 20px;color:inherit;background:var(--line)}.lf-page .lf-chip[data-state=running] i{display:none}.lf-page .lf-chip[data-state=running][data-heat=cool]{background:#a5e1b8;color:#173b24}.lf-page .lf-chip[data-state=running][data-heat=warm]{background:#ffcd75;color:#493000}.lf-page .lf-chip[data-state=running][data-heat=hot]{background:#f59ca7;color:#541b27}.lf-page .lf-chip[data-state=stopped]{color:var(--muted)}.lf-page .lf-chip[data-state=error],.lf-page .lf-runtime-error{color:#d14462}.lf-page .lf-runtime-error:empty{display:none}
+.lf-page .lf-chip[data-state=running]{min-width:120px;justify-content:center;padding:6px 20px;color:inherit;background:var(--line)}.lf-page .lf-chip[data-state=running] i{display:none}.lf-page .lf-chip[data-state=running][data-heat=cool]{background:#a5e1b8;color:#173b24}.lf-page .lf-chip[data-state=running][data-heat=warm]{background:#ffcd75;color:#493000}.lf-page .lf-chip[data-state=running][data-heat=hot]{background:#f59ca7;color:#541b27}.lf-page .lf-chip[data-state=stopped]{color:var(--muted)}.lf-page .lf-chip[data-state=error]{color:#d14462}.lf-page .lf-note{margin:0;padding:0 2px;font-size:12px;line-height:1.45;color:var(--muted)}.lf-page .lf-note.lf-error{color:#d14462}.lf-page .lf-note:empty{display:none}
 #maincontent:has(.lf-page) .cbi-page-actions .cbi-button{border-radius:999px;min-height:44px;padding:10px .75rem}#maincontent:has(.lf-page) .cbi-page-actions .cbi-button-apply,#maincontent:has(.lf-page) .cbi-page-actions .cbi-button-save{background:#4c3e87!important;border-color:#4c3e87!important;color:#fff!important}
 #maincontent:has(.lf-page) .cbi-page-actions{display:flex!important;flex-wrap:wrap;justify-content:flex-end;gap:10px;box-sizing:border-box;width:100%;max-width:1120px;margin-left:auto;margin-right:auto}#maincontent:has(.lf-page) .cbi-page-actions>.cbi-button{box-sizing:border-box;flex:0 0 auto;width:auto!important;min-width:max-content;white-space:nowrap;margin:0!important}#maincontent:has(.lf-page) .cbi-page-actions .cbi-button-reset{background:#f7f9fb!important;border:1px solid #e3e7ee!important;color:#283044!important}#maincontent:has(.lf-page.lf-dark) .cbi-page-actions .cbi-button-reset{background:#282d30!important;border-color:#3a4145!important;color:#e8edf7!important}
 #maincontent:has(.lf-page) .cbi-page-actions>.cbi-dropdown{padding:0!important}#maincontent:has(.lf-page) .cbi-page-actions>.cbi-dropdown>ul:not(.dropdown){flex:0 0 auto;width:auto;min-width:max-content;margin:0;padding:0 14px;text-align:center;white-space:nowrap}#maincontent:has(.lf-page) .cbi-page-actions>.cbi-dropdown>ul:not(.dropdown)>li{white-space:nowrap}#maincontent:has(.lf-page) .cbi-page-actions>.cbi-dropdown>.open{flex-shrink:0;width:28px;height:42px;padding:0}
-@media(max-width:720px){.lf-page .cbi-map{padding:16px!important}.lf-page .cbi-section-node{grid-template-columns:1fr;gap:16px}.lf-page [data-name=mode] .cbi-value-field>div{gap:6px}.lf-page [data-name=mode] .cbi-radio{padding:11px 9px}}
+@media(max-width:720px){.lf-page .cbi-map{padding:16px!important}.lf-page .cbi-section-node{gap:16px}.lf-page .lf-mode-group{gap:6px}.lf-page .lf-mode-group>.cbi-radio{flex:1 1 100%;padding:11px 13px}}
 
 .lf-page .lf-curve{width:100%;margin-top:14px;font-size:11px;color:var(--muted)}.lf-page .lf-curve[hidden],.lf-page .lf-curve-marker[hidden]{display:none!important}.lf-page .lf-curve-track{height:5px;border-radius:999px;background:linear-gradient(90deg,#80bd9b,#efbc76,#f59168);position:relative;margin:8px 0 10px}.lf-page .lf-curve-marker{position:absolute;top:-3px;width:3px;height:11px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--purple);border-radius:2px}.lf-page .lf-curve-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.lf-page .lf-curve-values b{display:block;font-weight:600;font-size:12px;white-space:nowrap}
 @media(max-width:720px){.lf-page .lf-curve{font-size:9px;margin-top:7px}.lf-page .lf-curve-track{margin:6px 0 7px}.lf-page .lf-curve-values{gap:2px}.lf-page .lf-curve-values b{font-size:10px}}
@@ -103,7 +103,7 @@ return view.extend({
  updateStatus: function(status, failed) {
   if (this.disposed) return;
   this.status = failed ? {} : status || {};
-  var s = this.status, supported = yes(s.supported), pwmSupported = yes(s.pwm_supported), manual = s.mode === 'manual';
+  var s = this.status, supported = yes(s.supported), pwmSupported = yes(s.pwm_supported), manual = s.mode === 'manual', tach = yes(s.tach_available);
   this.badge.dataset.state = failed || !supported ? 'error' : 'running';
   this.badge.lastChild.textContent = failed ? _('Status unavailable') : !supported ? _('Unsupported device') : manual ? _('Manual') : _('Kernel control');
   this.device.textContent = s.model_name || s.board_name || _('Device unavailable');
@@ -113,13 +113,16 @@ return view.extend({
   else if (!pwmSupported) notes.push(_('No pwm-fan hwmon interface was detected. The kernel may still control the fan.'));
   else if (manual && !yes(s.pwm_writable)) notes.push(_('Manual mode requires write access to pwm1.'));
   else if (manual) notes.push(_('Manual mode writes PWM directly and may conflict with the kernel thermal governor.'));
-  if (!failed && !yes(s.tach_available)) notes.push(_('No tachometer input: RPM is not measured.'));
+  if (!failed && !tach) notes.push(_('No tachometer input — PWM duty is shown.'));
   this.note.textContent = notes.join(' ');
+  this.note.className = (failed || !pwmSupported) ? 'lf-note lf-error' : 'lf-note lf-muted';
 
   this.cpu.textContent = temperature(s.zone_temp);
   this.pwm.textContent = percent(s.pwm_percent);
-  this.rpm.textContent = yes(s.tach_available) ? percent(s.tach_rpm) : '—';
-  this.rpm.setAttribute('aria-label', yes(s.tach_available) ? _('Measured speed') : _('Speed unavailable'));
+  var duty = percent(s.pwm_percent);
+  this.rpm.textContent = tach ? percent(s.tach_rpm) : (duty === '—' ? '—' : duty + '%');
+  this.rpmLabel.textContent = tach ? _('RPM') : _('PWM');
+  this.rpm.setAttribute('aria-label', tach ? _('Measured speed') : _('PWM duty'));
   this.mode.textContent = supported ? modeLabel(s.mode) : '—';
   this.modeDetail.textContent = supported ? kernelDetail(s) : '—';
   this.updateProgress('cpu', number(s.zone_temp), number(s.zone_max_trip));
@@ -159,6 +162,7 @@ return view.extend({
   o.renderWidget = function(id, index, value) {
    var widget = renderMode.call(this, id, index, value);
    Array.from(widget.childNodes).forEach(function(node) { if (node.nodeType === 3) node.remove(); });
+   widget.classList.add('lf-mode-group');
    widget.querySelectorAll('input').forEach(function(input) { input.setAttribute('aria-label', modeLabel(input.value)); });
    return widget;
   };
@@ -175,19 +179,19 @@ return view.extend({
   this.map = m;
   return m.render().then(function(mapNode) {
    mapNode.dataset.heading = _('Basic settings');
-   owner.badge = E('span', { 'class': 'lf-chip' }, [ E('i'), E('span') ]); owner.device = E('span', { 'class': 'lf-tag' }); owner.note = E('p', { 'class': 'lf-runtime-error lf-muted', role: 'status' });
+   owner.badge = E('span', { 'class': 'lf-chip' }, [ E('i'), E('span') ]); owner.device = E('span', { 'class': 'lf-tag' }); owner.note = E('p', { 'class': 'lf-note lf-muted', role: 'status' });
    var interval = Math.max(2, Math.min(30, number(initial.poll_interval) || 5));
    owner.progress = {};
    function progress(key, label) {
     return owner.progress[key] = E('div', { 'class': 'lf-progress lf-progress-' + key, role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100' }, [E('span', { 'class': 'lf-progress-fill' })]);
    }
-   owner.cpu = E('span'); owner.pwm = E('span'); owner.rpm = E('span');
+   owner.cpu = E('span'); owner.pwm = E('span'); owner.rpm = E('span'); owner.rpmLabel = E('small', {}, _('RPM'));
    owner.mode = E('div', { 'class': 'lf-number lf-green' }); owner.modeDetail = E('small', { 'class': 'lf-muted' });
    var svg = fanIcon();
    owner.root = E('div', { 'class': 'lf-page' }, [ E('style', {}, style), E('div', { 'class': 'lf-header' }, [ E('div', { 'class': 'lf-heading' }, [headingIcon(), E('h2', {}, _('Fan Control')) ]),
     E('div', { 'class': 'lf-status' }, [ owner.badge, owner.device, E('span', { 'class': 'lf-muted' }, _('Refresh every %s seconds').format(interval)) ]) ]), owner.note,
     E('div', { 'class': 'lf-card lf-live' }, [
-     E('div', { 'class': 'lf-fan-unit' }, [ E('div', { 'class': 'lf-fan-stage' }, [svg, E('div', { 'class': 'lf-fan-value' }, [owner.rpm, E('small', {}, _('RPM'))])]) ]),
+     E('div', { 'class': 'lf-fan-unit' }, [ E('div', { 'class': 'lf-fan-stage' }, [svg, E('div', { 'class': 'lf-fan-value' }, [owner.rpm, owner.rpmLabel])]) ]),
      E('div', { 'class': 'lf-metric' }, [ E('span', { 'class': 'lf-label' }, _('CPU temperature')), E('div', { 'class': 'lf-number lf-blue' }, [ owner.cpu, E('small', {}, ' °C') ]), progress('cpu', _('CPU temperature')) ]),
      E('div', { 'class': 'lf-metric' }, [ E('span', { 'class': 'lf-label' }, _('PWM duty')), E('div', { 'class': 'lf-number lf-purple' }, [ owner.pwm, E('small', {}, ' %') ]), progress('pwm', _('PWM duty')) ]),
      E('div', { 'class': 'lf-metric' }, [ E('span', { 'class': 'lf-label' }, _('Kernel thermal')), owner.mode, owner.modeDetail ])

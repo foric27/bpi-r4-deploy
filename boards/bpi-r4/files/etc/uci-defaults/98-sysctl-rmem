@@ -1,0 +1,34 @@
+#!/bin/sh
+# 98-sysctl-rmem: поднимает net.core.rmem_max до 524288 байт.
+#
+# Зачем: nlbwmon просит у ядра netlink-буфер 512 КиБ (option
+# netlink_buffer_size в /etc/config/nlbwmon, по умолчанию 524288). Если
+# net.core.rmem_max меньше, ядро молча урезает SO_RCVBUF до 212992 и
+# nlbwmon пишет в logread «The netlink receive buffer size ... will be
+# capped ...» — при этом часть учёта трафика теряется.
+#
+# Почему файл в /etc/sysctl.d: uci-defaults выполняются на S10boot
+# (/etc/init.d/boot, START=10), а /etc/init.d/sysctl (START=11) читает
+# /etc/sysctl.d/*.conf и /etc/sysctl.conf позже в этой же загрузке.
+# /etc/sysctl.d не сохраняется при sysupgrade, но скрипт есть в образе и
+# выполняется снова, поэтому файл восстанавливается.
+#
+# Значение только повышаем: если rmem_max уже >= 524288, ничего не пишем,
+# чтобы не понизить его на следующей загрузке.
+
+TARGET=524288
+CONF=/etc/sysctl.d/90-nlbwmon-rmem.conf
+
+cur=$(cat /proc/sys/net/core/rmem_max 2>/dev/null)
+[ -n "$cur" ] || exit 0
+
+[ "$cur" -ge "$TARGET" ] 2>/dev/null && exit 0
+
+mkdir -p /etc/sysctl.d
+printf 'net.core.rmem_max = %s\n' "$TARGET" >"$CONF"
+
+# Применяем сразу: uci-defaults могут выполняться и на уже работающей
+# системе, когда nlbwmon уже открыл сокет.
+sysctl -qw "net.core.rmem_max=$TARGET" 2>/dev/null
+
+exit 0

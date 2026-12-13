@@ -48,14 +48,11 @@ msgstr ""
 "Ручной режим пишет ШИМ напрямую и может конфликтовать с термоуправлением "
 "ядра."
 
-msgid "No tachometer input: RPM is not measured."
-msgstr "Входа тахометра нет: обороты не измеряются."
+msgid "No tachometer input — PWM duty is shown."
+msgstr "Датчика оборотов нет — показана скважность ШИМ."
 
 msgid "Measured speed"
 msgstr "Измеренная скорость"
-
-msgid "Speed unavailable"
-msgstr "Скорость недоступна"
 
 msgid "Control mode"
 msgstr "Режим управления"
@@ -90,6 +87,9 @@ msgstr "Обновление каждые %s с"
 
 msgid "RPM"
 msgstr "об/мин"
+
+msgid "PWM"
+msgstr "ШИМ"
 
 msgid "PWM duty"
 msgstr "Скважность ШИМ"

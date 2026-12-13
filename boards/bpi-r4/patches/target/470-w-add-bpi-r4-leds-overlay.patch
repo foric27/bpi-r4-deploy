@@ -1,22 +1,30 @@
 --- /dev/null
 +++ b/arch/arm64/boot/dts/mediatek/mt7988a-bananapi-bpi-r4-leds.dtso
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,58 @@
 +// SPDX-License-Identifier: (GPL-2.0 OR MIT)
 +/*
 + * Light the built-in GbE LAN port LEDs on BPI-R4 (MTK SDK build).
 + *
-+ * On the MTK SDK build the LAN ports are driven by the mt7530 DSA
-+ * switch driver, and the gphys bind to the Generic PHY driver, so the
-+ * phy "gbe-led" pinctrl is never applied and the LED0 (green) + LED1
-+ * (amber) pins stay unmuxed -> the port LEDs are dark.
++ * The MT7988 PHY driver (mtk-ge-soc) selects the "gbe-led" pinctrl state of
++ * each DSA switch PHY at probe time. The base DTSI already lists the LED0
++ * (green) pin group in that state; this overlay adds the LED1 (amber) group
++ * to the same state.
 + *
-+ * Apply both LED pin groups (led0 + led1) as a default hog on the pin
-+ * controller so they are muxed to LED function at boot, letting the
-+ * switch drive the LAN port LEDs. The LED behaviour itself (on at
-+ * link, blink on activity, per-port polarity) is programmed at boot
-+ * via /etc/init.d/mtk-led-fix using mdio-tools. Runtime overlay
-+ * (bootconf_extra) -> resolves via base DTB __symbols__, same as the
-+ * nopcie2 overlay.
++ * Earlier this overlay hogged all LED groups on the pin controller via the
++ * &pio node. Such a hog owns the pins, so the PHY driver's own
++ * devm_pinctrl_get_select("gbe-led") fails with -EINVAL:
++ *
++ *   mt7988-pinctrl 1001f000.pinctrl: pin LED_A already requested by
++ *       1001f000.pinctrl; cannot claim for mt7530_dsa-0:00
++ *   mdio_bus mt7530_dsa-0: Failed to setup PHY LED pinctrl
++ *
++ * (once per port, four times per boot), plus "Fixed dependency cycle(s)"
++ * warnings for the self-referencing &pio pinctrl-0. Letting the PHY own the
++ * pins removes both without changing LED behaviour: the base DTSI already
++ * muxes LED0, this overlay only extends the same state with LED1.
++ *
++ * Runtime overlay (bootconf_extra) -> resolves via base DTB __symbols__,
++ * same as the nopcie2 overlay.
 + */
 +/dts-v1/;
 +/plugin/;
@@ -24,13 +32,30 @@
 +	compatible = "bananapi,bpi-r4", "mediatek,mt7988a";
 +
 +	fragment@0 {
-+		target = <&pio>;
++		target = <&gsw_phy0>;
 +		__overlay__ {
-+			pinctrl-names = "default";
-+			pinctrl-0 = <&gbe0_led0_pins>, <&gbe1_led0_pins>,
-+				    <&gbe2_led0_pins>, <&gbe3_led0_pins>,
-+				    <&gbe0_led1_pins>, <&gbe1_led1_pins>,
-+				    <&gbe2_led1_pins>, <&gbe3_led1_pins>;
++			pinctrl-0 = <&gbe0_led0_pins>, <&gbe0_led1_pins>;
++		};
++	};
++
++	fragment@1 {
++		target = <&gsw_phy1>;
++		__overlay__ {
++			pinctrl-0 = <&gbe1_led0_pins>, <&gbe1_led1_pins>;
++		};
++	};
++
++	fragment@2 {
++		target = <&gsw_phy2>;
++		__overlay__ {
++			pinctrl-0 = <&gbe2_led0_pins>, <&gbe2_led1_pins>;
++		};
++	};
++
++	fragment@3 {
++		target = <&gsw_phy3>;
++		__overlay__ {
++			pinctrl-0 = <&gbe3_led0_pins>, <&gbe3_led1_pins>;
 +		};
 +	};
 +};
