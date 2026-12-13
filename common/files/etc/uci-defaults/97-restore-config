@@ -1,0 +1,56 @@
+#!/bin/sh
+# 97-restore-config: однократное восстановление настроек после sysupgrade на NVMe.
+#
+# Зачем: OpenWrt не переносит конфиг при обновлении NVMe — в
+# lib/upgrade/platform.sh функция platform_copy_config() для bananapi,bpi-r4
+# копирует архив настроек только при CI_METHOD=emmc. На NVMe архив остаётся в
+# /tmp (RAM) и теряется при перезагрузке. Если при этом оверлей не уцелел,
+# система поднимается с дефолтами: /etc/config пуст, пароль root в /etc/shadow
+# пустой — и dropbear не пускает по SSH (выставить пароль можно только через
+# LuCI или консоль).
+#
+# Как пользоваться:
+#   1) перед обновлением положить архив в раздел data (метка data) и создать
+#      маркер запроса:
+#          tar czf /data/etc-backup.tgz /etc/config /etc/shadow /etc/dropbear
+#          touch /data/.restore-requested
+#   2) после обновления скрипт вернёт файлы и удалит и архив, и маркер.
+#
+# Почему нужен маркер: без него любой старый архив восстанавливался бы при
+# каждой загрузке и затирал свежие настройки. С маркером восстановление строго
+# однократное и только по явному намерению.
+#
+# Почему монтируем сами: /etc/init.d/fstab имеет START=11, а uci-defaults
+# выполняются на этапе boot (START=10), то есть /data в этот момент ещё не
+# смонтирован. Монтируем раздел по метке во временный каталог и снимаем его
+# после работы. Утилит mountpoint/findmnt в образе нет — только blkid и mount.
+
+TMP_MNT=""
+MARKER=/data/.restore-requested
+ARCHIVE=/data/etc-backup.tgz
+
+if [ ! -f "$MARKER" ]; then
+	DEV="$(blkid -L data 2>/dev/null)"
+	[ -n "$DEV" ] || exit 0
+	TMP_MNT=/mnt/.restore-data
+	mkdir -p "$TMP_MNT"
+	mount "$DEV" "$TMP_MNT" 2>/dev/null || exit 0
+	MARKER="$TMP_MNT/.restore-requested"
+	ARCHIVE="$TMP_MNT/etc-backup.tgz"
+fi
+
+if [ ! -f "$MARKER" ] || [ ! -f "$ARCHIVE" ]; then
+	[ -n "$TMP_MNT" ] && umount "$TMP_MNT" 2>/dev/null
+	exit 0
+fi
+
+logger -t restore-config "восстановление настроек из раздела data"
+if tar xzf "$ARCHIVE" -C / 2>/dev/null; then
+	rm -f "$ARCHIVE" "$MARKER"
+	logger -t restore-config "настройки восстановлены, архив и маркер удалены"
+else
+	logger -t restore-config "ошибка распаковки — архив оставлен"
+fi
+
+[ -n "$TMP_MNT" ] && umount "$TMP_MNT" 2>/dev/null
+exit 0
