@@ -20,7 +20,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-fan
 PKG_VERSION:=0.2.0
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 PKG_LICENSE:=Apache-2.0
 PKG_LICENSE_FILES:=LICENSE
 

@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-fan 0.2.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-13 15:00+0300\n"
-"PO-Revision-Date: 2026-12-13 15:00+0300\n"
+"POT-Creation-Date: 2026-12-13 15:20+0300\n"
+"PO-Revision-Date: 2026-12-13 15:20+0300\n"
 "Last-Translator: bpi-r4-deploy\n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -60,11 +60,16 @@ msgid ""
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:116
-msgid "No tachometer input — PWM duty is shown."
+#, javascript-format
+msgid "No tachometer input — RPM is estimated from PWM duty (maximum %s rpm)."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:122
 msgid "Measured speed"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:122
+msgid "Estimated from PWM duty"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:155
@@ -133,16 +138,25 @@ msgstr ""
 msgid "RPM"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/fan.js:122
-msgid "PWM"
-msgstr ""
-
 #: htdocs/luci-static/resources/view/fan.js:191
 msgid "CPU temperature"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:192
 msgid "PWM duty"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:196
+msgid "Maximum fan speed, rpm"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:198
+msgid "Used only to estimate RPM when no tachometer is present."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/fan.js:204
+#, javascript-format
+msgid "Estimated fan speed: %s rpm"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fan.js:193

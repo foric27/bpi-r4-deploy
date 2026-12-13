@@ -13,3 +13,4 @@ config luci-fan
 	option mode 'monitor'
 	option manual_pwm '50'
 	option poll_interval '5'
+	option max_rpm '3000'

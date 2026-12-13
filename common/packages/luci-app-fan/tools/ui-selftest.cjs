@@ -74,6 +74,7 @@ assert.match(style, /\.lf-page \.lf-settings\{[^}]*display:grid[^}]*gap:18px/, '
 assert.match(style, /\.lf-page \.lf-pwm-row\{[^}]*display:flex[^}]*align-items:center/, 'PWM slider and value share a row');
 assert.match(style, /\.lf-page \.lf-apply\{[^}]*background:var\(--purple\)/, 'apply button is styled');
 assert.match(style, /\.lf-page \.lf-pwm-row input\[type=range\]:disabled\{[^}]*cursor:not-allowed/, 'disabled slider is visibly disabled');
+assert.match(style, /\.lf-page \.lf-number-input\{[^}]*max-width:220px/, 'max RPM input is styled');
 assert.match(style, /\.lf-page \.lf-note\.lf-error\{color:#d14462\}/, 'error styling is opt-in for the note');
 assert.match(style, /@media\(max-width:720px\)\{[^\n]*\.lf-page \.lf-mode-group>\.cbi-radio\{flex:1 1 100%/, 'mobile: one mode card per row');
 
@@ -265,7 +266,8 @@ if (modeGroup) {
 const kernelStatus = {
  supported: true, pwm_supported: true, thermal_supported: true,
  mode: 'monitor', pwm_percent: 50, pwm_raw: '128', pwm_writable: true,
- tach_available: false, tach_rpm: '', zone_temp: 48.6, zone_max_trip: 120.0,
+ tach_available: false, tach_rpm: '', rpm: '1506', rpm_source: 'estimated',
+ rpm_estimated: true, max_rpm: 3000, zone_temp: 48.6, zone_max_trip: 120.0,
  thermal_policy: 'step_wise', cooling_state: 1, cooling_max: 3
 };
 
@@ -274,13 +276,14 @@ assert.equal(view.badge.lastChild.textContent, 'Kernel control');
 assert.equal(view.badge.dataset.state, 'running');
 assert.equal(view.cpu.textContent, '48.6');
 assert.equal(view.pwm.textContent, '50');
-assert.equal(view.rpm.textContent, '50%', 'no tach: PWM duty is shown instead of a dash');
-assert.equal(view.rpmLabel.textContent, 'PWM', 'no tach: unit label is PWM');
-assert.match(view.rpm['aria-label'], /PWM duty/);
+assert.equal(view.rpm.textContent, '≈1506', 'no tach: estimated RPM with ≈ prefix');
+assert.equal(view.rpmLabel.textContent, 'RPM', 'RPM unit label');
+assert.match(view.rpm['aria-label'], /Estimated from PWM duty/);
 assert.equal(view.mode.textContent, 'Kernel control');
 assert.equal(view.modeDetail.textContent, 'step_wise · 1/3');
 assert.match(view.note.textContent, /No tachometer input/);
-assert.match(view.note.textContent, /PWM duty is shown/);
+assert.match(view.note.textContent, /estimated from PWM duty/);
+assert.match(view.note.textContent, /maximum 3000 rpm/);
 assert.equal(view.note.className, 'lf-note lf-muted', 'tach note is informational, not an error');
 assert.equal(view.progress.cpu.firstChild.style.width, '40.5%');
 assert.equal(view.progress.pwm.firstChild.style.width, '50%');
@@ -294,15 +297,15 @@ view.updateStatus({ ...kernelStatus, mode: 'manual', pwm_writable: true });
 assert.match(view.note.textContent, /may conflict with the kernel thermal governor/);
 assert.equal(view.note.className, 'lf-note lf-muted');
 
-view.updateStatus({ ...kernelStatus, tach_available: true, tach_rpm: '1800' });
+view.updateStatus({ ...kernelStatus, tach_available: true, tach_rpm: '1800', rpm: '1800', rpm_source: 'measured', rpm_estimated: false });
 assert.equal(view.rpm.textContent, '1800');
 assert.equal(view.rpmLabel.textContent, 'RPM', 'with tach: unit label stays RPM');
 assert.match(view.rpm['aria-label'], /Measured speed/);
 assert.ok(!/tachometer/.test(view.note.textContent));
 
-view.updateStatus({ ...kernelStatus, pwm_percent: 0 });
+view.updateStatus({ ...kernelStatus, pwm_percent: 0, rpm: '0' });
 assert.equal(view.animation.state, 'paused');
-assert.equal(view.rpm.textContent, '0%');
+assert.equal(view.rpm.textContent, '≈0');
 assert.equal(view.progress.pwm.firstChild.style.width, '0%');
 
 view.updateStatus({ ...kernelStatus, supported: false, pwm_supported: false, thermal_supported: false });
@@ -321,7 +324,7 @@ assert.match(view.note.textContent, /Retrying automatically/);
 assert.equal(view.progress.cpu.firstChild.style.width, '0%');
 
 view.updateStatus(kernelStatus);
-assert.equal(view.note.textContent, 'No tachometer input — PWM duty is shown.');
+assert.equal(view.note.textContent, 'No tachometer input — RPM is estimated from PWM duty (maximum 3000 rpm).');
 assert.equal(view.note.className, 'lf-note lf-muted');
 assert.equal(view.animation.state, 'running');
 
@@ -338,22 +341,29 @@ assert.match(view.pwmHint.textContent, /kernel thermal governor/);
 assert.equal(view.applyButton.textContent, 'Apply');
 assert.ok(view.applyButton.classList.contains('lf-apply'));
 assert.equal(view.pwmOutput.textContent, '50%');
+assert.equal(view.maxRpmInput.value, '3000', 'max RPM field defaults to 3000');
+assert.equal(view.rpmPreview.textContent, '', 'no RPM preview in monitor mode');
 
 view.modeInputs[0].checked = false;
 view.modeInputs[1].checked = true;
 view.modeInputs[1].dispatch('change');
 assert.equal(view.pwmInput.disabled, false, 'manual: PWM slider enabled');
 assert.match(view.pwmHint.textContent, /0 stops the fan/);
+assert.equal(view.rpmPreview.textContent, 'Estimated fan speed: ≈ 1506 rpm');
 
 view.pwmInput.value = '80';
 view.pwmInput.dispatch('input');
 assert.equal(view.pwmOutput.textContent, '80%');
+assert.equal(view.rpmPreview.textContent, 'Estimated fan speed: ≈ 2400 rpm');
+view.maxRpmInput.value = '4000';
+view.maxRpmInput.dispatch('input');
+assert.equal(view.rpmPreview.textContent, 'Estimated fan speed: ≈ 3200 rpm');
 assert.equal(view.dirty, true);
 
 (async () => {
- applyResponse = () => Promise.resolve({ ...kernelStatus, ok: true, mode: 'manual', manual_pwm: 80 });
+ applyResponse = () => Promise.resolve({ ...kernelStatus, ok: true, mode: 'manual', manual_pwm: 80, max_rpm: 4000, rpm: '3200' });
  const applied = view.applySettings();
- assert.deepEqual(rpcCalls[rpcCalls.length - 1], ['manual', 80], 'apply gets mode and pwm');
+ assert.deepEqual(rpcCalls[rpcCalls.length - 1], ['manual', 80, 4000], 'apply gets mode, pwm and max_rpm');
  assert.equal(view.applyButton.disabled, true, 'button is disabled while applying');
  await applied;
  assert.equal(view.applyNote.textContent, 'Settings applied.');
@@ -361,11 +371,12 @@ assert.equal(view.dirty, true);
  assert.equal(view.applyButton.disabled, false);
  assert.equal(view.pwmInput.value, '80');
  assert.equal(view.pwmInput.disabled, false);
+ assert.equal(view.maxRpmInput.value, '4000');
 
  applyResponse = () => Promise.resolve({ ok: false, error: 'pwm must be an integer between 0 and 100' });
  view.pwmInput.value = '150';
  await view.applySettings();
- assert.deepEqual(rpcCalls[rpcCalls.length - 1], ['manual', 100], 'slider value is clamped');
+ assert.deepEqual(rpcCalls[rpcCalls.length - 1], ['manual', 100, 4000], 'slider value is clamped');
  assert.match(view.applyNote.textContent, /Apply failed: pwm must be/);
  assert.equal(view.applyNote.className, 'lf-apply-note lf-error');
 
@@ -382,6 +393,6 @@ assert.equal(view.dirty, true);
 
  console.log('PASS CSS: settings card, wrapping mode cards, disabled slider, apply button');
  console.log(domReport);
- console.log('PASS fan monitor/manual states, tach fallback (PWM), note severity, failure recovery and cleanup');
+ console.log('PASS fan monitor/manual states, tach fallback (estimated RPM), note severity, failure recovery and cleanup');
  console.log('PASS UI controls without CBI: mode cards, PWM slider, apply RPC (success/backend error/ubus error)');
 })();

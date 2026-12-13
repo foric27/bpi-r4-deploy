@@ -3,8 +3,8 @@
 #
 # Основа — luci.fan из luci-app-fan (MedyMa/luci-app, Apache-2.0).
 # Изменения для bpi-r4-deploy: getStatus только читает sysfs (через
-# fan-control status) и UCI; apply сохраняет режим/скважность и применяет ШИМ
-# только в manual. Режимы smart/turbo и запись trip points удалены.
+# fan-control status) и UCI; apply сохраняет режим/скважность/лимит оборотов и
+# применяет ШИМ только в manual. Режимы smart/turbo и запись trip points удалены.
 
 JSHN_LIB="${IPKG_INSTROOT}/usr/share/libubox/jshn.sh"
 # shellcheck disable=SC1090
@@ -15,6 +15,9 @@ SYSINFO_DIR="${IPKG_INSTROOT}/tmp/sysinfo"
 DEFAULT_MODE='monitor'
 DEFAULT_MANUAL_PWM=50
 DEFAULT_POLL_INTERVAL=5
+DEFAULT_MAX_RPM=3000
+MIN_MAX_RPM=500
+MAX_MAX_RPM=10000
 
 is_uint() {
 	case "$1" in
@@ -41,6 +44,12 @@ read_trimmed() {
 	[ -r "$1" ] || return 1
 	value=$(cat "$1" 2>/dev/null) || return 1
 	printf '%s' "$value" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+read_number() {
+	value=$(read_trimmed "$1") || return 1
+	is_uint "$value" || return 1
+	printf '%s\n' "$value"
 }
 
 read_mode() {
@@ -111,12 +120,47 @@ status_output() {
 	"$FAN_CONTROL" status 2>/dev/null
 }
 
+# Ищет настоящий тахометр fan1_input: сначала в каталоге найденного pwm-hwmon,
+# затем в соседних hwmon с именем pwmfan. Возвращает только значение > 0.
+read_tach_rpm() {
+	value=''
+	if [ -n "$HWMON_PATH" ]; then
+		value=$(read_number "${IPKG_INSTROOT}${HWMON_PATH}/fan1_input") || value=''
+		if [ -n "$value" ] && [ "$value" -gt 0 ]; then
+			printf '%s\n' "$value"
+			return 0
+		fi
+	fi
+
+	for hwmon in "${IPKG_INSTROOT}"/sys/class/hwmon/hwmon*; do
+		[ -d "$hwmon" ] || continue
+		name=$(read_trimmed "$hwmon/name") || continue
+		case "$name" in
+			pwmfan|pwm-fan|pwm_fan)
+				;;
+			*)
+				continue
+				;;
+		esac
+		value=$(read_number "$hwmon/fan1_input") || continue
+		[ "$value" -gt 0 ] || continue
+		printf '%s\n' "$value"
+		return 0
+	done
+
+	return 1
+}
+
 get_status() {
 	MODE=$(read_mode)
 	MANUAL_PWM=$(read_uci_uint manual_pwm) || MANUAL_PWM=$DEFAULT_MANUAL_PWM
 	MANUAL_PWM=$(clamp_uint "$MANUAL_PWM" 0 100)
 	POLL_INTERVAL=$(read_uci_uint poll_interval) || POLL_INTERVAL=$DEFAULT_POLL_INTERVAL
 	POLL_INTERVAL=$(clamp_uint "$POLL_INTERVAL" 1 30)
+	MAX_RPM=$(read_uci_uint max_rpm) || MAX_RPM=$DEFAULT_MAX_RPM
+	MAX_RPM=$(printf '%s' "$MAX_RPM" | sed 's/^0*//')
+	[ -n "$MAX_RPM" ] || MAX_RPM=0
+	MAX_RPM=$(clamp_uint "$MAX_RPM" "$MIN_MAX_RPM" "$MAX_MAX_RPM")
 
 	SUPPORTED=0
 	PWM_SUPPORTED=0
@@ -141,6 +185,32 @@ get_status() {
 
 	parse_fan_status
 	load_board_profile
+
+	# Реальный тахометр важнее того, что успел найти fan-control.
+	if measured_rpm=$(read_tach_rpm); then
+		TACH_AVAILABLE=1
+		TACH_RPM=$measured_rpm
+	elif [ "$TACH_AVAILABLE" = '1' ] && is_uint "$TACH_RPM" && [ "$TACH_RPM" -gt 0 ]; then
+		:
+	else
+		TACH_AVAILABLE=0
+		TACH_RPM=''
+	fi
+
+	# Обороты: измеренные, иначе оценка по фактической скважности pwm_raw.
+	if [ "$TACH_AVAILABLE" = '1' ]; then
+		RPM=$TACH_RPM
+		RPM_SOURCE='measured'
+		RPM_ESTIMATED=0
+	elif is_uint "$PWM_RAW"; then
+		RPM=$(( (PWM_RAW * MAX_RPM + 127) / 255 ))
+		RPM_SOURCE='estimated'
+		RPM_ESTIMATED=1
+	else
+		RPM=''
+		RPM_SOURCE='unavailable'
+		RPM_ESTIMATED=0
+	fi
 
 	STATE='unavailable'
 	if [ "$SUPPORTED" = '1' ]; then
@@ -172,6 +242,10 @@ get_status() {
 	json_add_boolean thermal_supported "$THERMAL_SUPPORTED"
 	json_add_boolean pwm_writable "$PWM_WRITABLE"
 	json_add_boolean tach_available "$TACH_AVAILABLE"
+	json_add_string rpm "$RPM"
+	json_add_string rpm_source "$RPM_SOURCE"
+	json_add_boolean rpm_estimated "$RPM_ESTIMATED"
+	json_add_int max_rpm "$MAX_RPM"
 	json_add_string hwmon_name "$HWMON_NAME"
 	json_add_string hwmon_path "$HWMON_PATH"
 	json_add_string pwm_path "$PWM_PATH"
@@ -212,8 +286,8 @@ read_input() {
 	printf '%s' "$input"
 }
 
-# Сохраняет режим и скважность в UCI и применяет ШИМ только в manual.
-# Оба поля JSON необязательны: отсутствующее берётся из UCI.
+# Сохраняет режим, скважность и max_rpm в UCI, применяет ШИМ только в manual.
+# Все поля JSON необязательны: отсутствующее берётся из UCI.
 apply_settings() {
 	input=$(read_input)
 	# json_load() в jshn.sh теряет код возврата jshn: пустой вывод после
@@ -227,8 +301,10 @@ apply_settings() {
 
 	requested_mode=''
 	requested_pwm=''
+	requested_max_rpm=''
 	mode_present=1
 	pwm_present=1
+	max_rpm_present=1
 	if json_get_type value_type mode; then
 		mode_present=0
 		json_get_var requested_mode mode
@@ -236,6 +312,10 @@ apply_settings() {
 	if json_get_type value_type pwm; then
 		pwm_present=0
 		json_get_var requested_pwm pwm
+	fi
+	if json_get_type value_type max_rpm; then
+		max_rpm_present=0
+		json_get_var requested_max_rpm max_rpm
 	fi
 	json_cleanup
 
@@ -271,11 +351,34 @@ apply_settings() {
 		PWM=$(clamp_uint "$PWM" 0 100)
 	fi
 
+	if [ "$max_rpm_present" = '0' ]; then
+		is_uint "$requested_max_rpm" || {
+			json_error 'max_rpm must be an integer between 500 and 10000'
+			return 0
+		}
+		requested_max_rpm=$(printf '%s' "$requested_max_rpm" | sed 's/^0*//')
+		[ -n "$requested_max_rpm" ] || requested_max_rpm=0
+		if [ "$requested_max_rpm" -lt "$MIN_MAX_RPM" ] || [ "$requested_max_rpm" -gt "$MAX_MAX_RPM" ]; then
+			json_error 'max_rpm must be an integer between 500 and 10000'
+			return 0
+		fi
+		MAX_RPM=$requested_max_rpm
+	else
+		MAX_RPM=$(read_uci_uint max_rpm) || MAX_RPM=$DEFAULT_MAX_RPM
+		MAX_RPM=$(printf '%s' "$MAX_RPM" | sed 's/^0*//')
+		[ -n "$MAX_RPM" ] || MAX_RPM=0
+		MAX_RPM=$(clamp_uint "$MAX_RPM" "$MIN_MAX_RPM" "$MAX_MAX_RPM")
+	fi
+
 	if ! uci -q set "luci-fan.@luci-fan[0].mode=$MODE"; then
 		json_error 'failed to update UCI'
 		return 0
 	fi
 	if ! uci -q set "luci-fan.@luci-fan[0].manual_pwm=$PWM"; then
+		json_error 'failed to update UCI'
+		return 0
+	fi
+	if ! uci -q set "luci-fan.@luci-fan[0].max_rpm=$MAX_RPM"; then
 		json_error 'failed to update UCI'
 		return 0
 	fi
@@ -306,6 +409,7 @@ case "$1" in
 		json_add_object apply
 		json_add_string mode mode
 		json_add_string pwm pwm
+		json_add_string max_rpm max_rpm
 		json_close_object
 		json_dump
 		json_cleanup

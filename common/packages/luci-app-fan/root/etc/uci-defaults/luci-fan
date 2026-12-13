@@ -10,6 +10,7 @@ fi
 uci -q get 'luci-fan.@luci-fan[0].mode' >/dev/null 2>&1 || uci -q set 'luci-fan.@luci-fan[0].mode=monitor'
 uci -q get 'luci-fan.@luci-fan[0].manual_pwm' >/dev/null 2>&1 || uci -q set 'luci-fan.@luci-fan[0].manual_pwm=50'
 uci -q get 'luci-fan.@luci-fan[0].poll_interval' >/dev/null 2>&1 || uci -q set 'luci-fan.@luci-fan[0].poll_interval=5'
+uci -q get 'luci-fan.@luci-fan[0].max_rpm' >/dev/null 2>&1 || uci -q set 'luci-fan.@luci-fan[0].max_rpm=3000'
 uci -q commit luci-fan >/dev/null 2>&1
 
 # Сервис нужен только для применения manual на загрузке; в monitor он no-op.

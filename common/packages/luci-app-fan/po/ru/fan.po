@@ -4,7 +4,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-fan 0.2.0\n"
-"PO-Revision-Date: 2026-12-13 15:00+0300\n"
+"PO-Revision-Date: 2026-12-13 15:20+0300\n"
 "Last-Translator: bpi-r4-deploy\n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -48,11 +48,15 @@ msgstr ""
 "Ручной режим пишет ШИМ напрямую и может конфликтовать с термоуправлением "
 "ядра."
 
-msgid "No tachometer input — PWM duty is shown."
-msgstr "Датчика оборотов нет — показана скважность ШИМ."
+#, javascript-format
+msgid "No tachometer input — RPM is estimated from PWM duty (maximum %s rpm)."
+msgstr "Датчика оборотов нет — значение оценено по скважности ШИМ (максимум %s об/мин)."
 
 msgid "Measured speed"
 msgstr "Измеренная скорость"
+
+msgid "Estimated from PWM duty"
+msgstr "Оценка оборотов по скважности ШИМ"
 
 msgid "Control mode"
 msgstr "Режим управления"
@@ -104,11 +108,18 @@ msgstr "Обновление каждые %s с"
 msgid "RPM"
 msgstr "об/мин"
 
-msgid "PWM"
-msgstr "ШИМ"
-
 msgid "PWM duty"
 msgstr "Скважность ШИМ"
+
+msgid "Maximum fan speed, rpm"
+msgstr "Максимальные обороты вентилятора, об/мин"
+
+msgid "Used only to estimate RPM when no tachometer is present."
+msgstr "Используется только для оценки оборотов без датчика."
+
+#, javascript-format
+msgid "Estimated fan speed: %s rpm"
+msgstr "Оценка оборотов: %s об/мин"
 
 msgid "CPU temperature"
 msgstr "Температура CPU"

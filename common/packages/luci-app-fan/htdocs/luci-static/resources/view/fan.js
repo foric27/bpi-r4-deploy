@@ -4,7 +4,7 @@
 'require rpc';
 
 var callGetStatus = rpc.declare({ object: 'luci.fan', method: 'getStatus', expect: { '': {} } });
-var callApply = rpc.declare({ object: 'luci.fan', method: 'apply', params: ['mode', 'pwm'], expect: { '': {} } });
+var callApply = rpc.declare({ object: 'luci.fan', method: 'apply', params: ['mode', 'pwm', 'max_rpm'], expect: { '': {} } });
 
 function number(value) { if (value == null || value === '') return null; value = Number(value); return isFinite(value) ? value : null; }
 function yes(value) { return value === true || value === 1 || value === '1'; }
@@ -29,6 +29,7 @@ var style = `
 @media(prefers-reduced-motion:reduce){.lf-page *{transition:none!important}}
 .lf-page .lf-settings{display:grid;gap:18px}.lf-page .lf-settings-title{margin:0;font-size:18px;font-weight:650;color:inherit}.lf-page .lf-field{display:grid;gap:9px;min-width:0}.lf-page .lf-field-title{display:block;margin:0;font-size:14px;font-weight:600;color:inherit}.lf-page .lf-pwm-row{display:flex;align-items:center;gap:14px;min-width:0}.lf-page .lf-pwm-row input[type=range]{flex:1 1 auto;min-width:0;width:auto}.lf-page .lf-pwm-row output{flex:0 0 auto;min-width:3.2em;text-align:right}.lf-page .lf-hint{margin:0;font-size:12px;line-height:1.45;color:var(--muted);white-space:normal;overflow-wrap:anywhere}.lf-page .lf-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}.lf-page .lf-apply{border:0;border-radius:11px;padding:11px 22px;font:inherit;font-weight:650;color:#fff;background:var(--purple);cursor:pointer}.lf-page .lf-apply:hover{filter:brightness(1.06)}.lf-page .lf-apply:disabled{opacity:.6;cursor:default}.lf-page .lf-apply-note{margin:0;font-size:12px;line-height:1.45}.lf-page .lf-apply-note:empty{display:none}.lf-page .lf-apply-note.lf-success{color:var(--green)}.lf-page .lf-apply-note.lf-error{color:#d14462}
 .lf-page input[type=range]{accent-color:var(--purple);width:100%}.lf-page .lf-pwm-row input[type=range]:disabled{opacity:.5;cursor:not-allowed}.lf-page .range-value{font-weight:600;color:var(--purple)}
+.lf-page .lf-number-input{box-sizing:border-box;width:100%;max-width:220px;min-height:44px;font:inherit;font-size:16px;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:11px;padding:10px 13px}
 .lf-page .lf-mode-group{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px;font-size:14px}.lf-page .lf-mode-group>.cbi-radio{position:relative;display:block!important;flex:1 1 240px;min-width:0;height:auto;overflow:visible;white-space:normal;border:1px solid var(--line);border-radius:16px;background:var(--soft);padding:13px 15px;font-size:14px}.lf-page .lf-mode-group>.cbi-radio:has(input:checked){border-color:var(--purple);color:var(--purple)}.lf-page .lf-mode-group>.cbi-radio>input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}.lf-page .lf-mode-group>.cbi-radio>label{display:none}.lf-page .lf-mode-group>.cbi-radio>span{display:block;pointer-events:none;white-space:normal;overflow-wrap:anywhere}.lf-page .lf-mode-group small{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:var(--muted);white-space:normal;overflow-wrap:anywhere;hyphens:auto}.lf-page .lf-mode-group>.cbi-radio:focus-within{outline:2px solid var(--purple);outline-offset:3px}
 .lf-page .lf-chip[data-state=running]{min-width:120px;justify-content:center;padding:6px 20px;color:inherit;background:var(--line)}.lf-page .lf-chip[data-state=running] i{display:none}.lf-page .lf-chip[data-state=running][data-heat=cool]{background:#a5e1b8;color:#173b24}.lf-page .lf-chip[data-state=running][data-heat=warm]{background:#ffcd75;color:#493000}.lf-page .lf-chip[data-state=running][data-heat=hot]{background:#f59ca7;color:#541b27}.lf-page .lf-chip[data-state=stopped]{color:var(--muted)}.lf-page .lf-chip[data-state=error]{color:#d14462}.lf-page .lf-note{margin:0;padding:0 2px;font-size:12px;line-height:1.45;color:var(--muted)}.lf-page .lf-note.lf-error{color:#d14462}.lf-page .lf-note:empty{display:none}
 #maincontent:has(.lf-page) .cbi-page-actions .cbi-button{border-radius:999px;min-height:44px;padding:10px .75rem}#maincontent:has(.lf-page) .cbi-page-actions .cbi-button-apply,#maincontent:has(.lf-page) .cbi-page-actions .cbi-button-save{background:#4c3e87!important;border-color:#4c3e87!important;color:#fff!important}
@@ -90,7 +91,7 @@ return view.extend({
  updateStatus: function(status, failed) {
   if (this.disposed) return;
   this.status = failed ? {} : status || {};
-  var s = this.status, supported = yes(s.supported), pwmSupported = yes(s.pwm_supported), manual = s.mode === 'manual', tach = yes(s.tach_available);
+  var s = this.status, supported = yes(s.supported), pwmSupported = yes(s.pwm_supported), manual = s.mode === 'manual';
   this.badge.dataset.state = failed || !supported ? 'error' : 'running';
   this.badge.lastChild.textContent = failed ? _('Status unavailable') : !supported ? _('Unsupported device') : manual ? _('Manual') : _('Kernel control');
   this.device.textContent = s.model_name || s.board_name || _('Device unavailable');
@@ -100,16 +101,17 @@ return view.extend({
   else if (!pwmSupported) notes.push(_('No pwm-fan hwmon interface was detected. The kernel may still control the fan.'));
   else if (manual && !yes(s.pwm_writable)) notes.push(_('Manual mode requires write access to pwm1.'));
   else if (manual) notes.push(_('Manual mode writes PWM directly and may conflict with the kernel thermal governor.'));
-  if (!failed && !tach) notes.push(_('No tachometer input — PWM duty is shown.'));
+  if (!failed && s.rpm_source === 'estimated')
+   notes.push(_('No tachometer input — RPM is estimated from PWM duty (maximum %s rpm).').format(number(s.max_rpm) || 3000));
   this.note.textContent = notes.join(' ');
   this.note.className = (failed || !pwmSupported) ? 'lf-note lf-error' : 'lf-note lf-muted';
 
   this.cpu.textContent = temperature(s.zone_temp);
   this.pwm.textContent = percent(s.pwm_percent);
-  var duty = percent(s.pwm_percent);
-  this.rpm.textContent = tach ? percent(s.tach_rpm) : (duty === '—' ? '—' : duty + '%');
-  this.rpmLabel.textContent = tach ? _('RPM') : _('PWM');
-  this.rpm.setAttribute('aria-label', tach ? _('Measured speed') : _('PWM duty'));
+  var rpmValue = number(s.rpm), estimated = yes(s.rpm_estimated);
+  this.rpm.textContent = rpmValue == null ? '—' : (estimated ? '≈' : '') + String(Math.round(rpmValue));
+  this.rpmLabel.textContent = _('RPM');
+  this.rpm.setAttribute('aria-label', rpmValue == null ? _('RPM') : estimated ? _('Estimated from PWM duty') : _('Measured speed'));
   this.mode.textContent = supported ? modeLabel(s.mode) : '—';
   this.modeDetail.textContent = supported ? kernelDetail(s) : '—';
   this.updateProgress('cpu', number(s.zone_temp), number(s.zone_max_trip));
@@ -140,6 +142,21 @@ return view.extend({
   this.pwmHint.textContent = manual
    ? _('0 stops the fan; 100 uses maximum PWM.')
    : _('The kernel thermal governor controls the fan; the slider is disabled.');
+  this.updateRpmPreview();
+ },
+ updateRpmPreview: function() {
+  if (!this.rpmPreview || !this.maxRpmInput) return;
+  if (this.selectedMode() !== 'manual') {
+   this.rpmPreview.textContent = '';
+   return;
+  }
+  var pwm = Number(this.pwmInput.value), maxRpm = Number(this.maxRpmInput.value);
+  if (!isFinite(pwm)) pwm = 0;
+  if (!isFinite(maxRpm)) maxRpm = 3000;
+  pwm = Math.max(0, Math.min(100, Math.round(pwm)));
+  maxRpm = Math.max(500, Math.min(10000, Math.round(maxRpm)));
+  var raw = Math.round(pwm * 255 / 100);
+  this.rpmPreview.textContent = _('Estimated fan speed: %s rpm').format('≈ ' + Math.round(raw * maxRpm / 255));
  },
  syncControls: function(status) {
   var manual = status.mode === 'manual', pwm = number(status.manual_pwm);
@@ -148,6 +165,11 @@ return view.extend({
   var value = pwm == null ? 50 : Math.max(0, Math.min(100, Math.round(pwm)));
   this.pwmInput.value = String(value);
   this.pwmOutput.textContent = value + '%';
+  if (this.maxRpmInput) {
+   var maxRpm = number(status.max_rpm);
+   maxRpm = maxRpm == null ? 3000 : Math.max(500, Math.min(10000, Math.round(maxRpm)));
+   this.maxRpmInput.value = String(maxRpm);
+  }
   this.updatePwmState();
  },
  buildSettings: function() {
@@ -176,7 +198,15 @@ return view.extend({
   owner.pwmInput.addEventListener('input', function() {
    owner.dirty = true;
    owner.pwmOutput.textContent = owner.pwmInput.value + '%';
+   owner.updateRpmPreview();
   });
+  owner.maxRpmInput = E('input', { id: 'lf-max-rpm', type: 'number', min: '500', max: '10000', step: '100', 'class': 'lf-number-input', 'aria-label': _('Maximum fan speed, rpm') });
+  owner.maxRpmInput.value = '3000';
+  owner.maxRpmInput.addEventListener('input', function() {
+   owner.dirty = true;
+   owner.updateRpmPreview();
+  });
+  owner.rpmPreview = E('p', { 'class': 'lf-hint lf-rpm-preview' });
   owner.applyNote = E('p', { 'class': 'lf-apply-note', role: 'status' });
   owner.applyButton = E('button', { type: 'button', 'class': 'lf-apply' }, _('Apply'));
   owner.applyButton.addEventListener('click', function() { owner.applySettings(); });
@@ -192,6 +222,12 @@ return view.extend({
     E('div', { 'class': 'lf-pwm-row' }, [ owner.pwmInput, owner.pwmOutput ]),
     owner.pwmHint
    ]),
+   E('div', { 'class': 'lf-field' }, [
+    E('label', { 'class': 'lf-field-title', 'for': 'lf-max-rpm' }, _('Maximum fan speed, rpm')),
+    owner.maxRpmInput,
+    E('p', { 'class': 'lf-hint' }, _('Used only to estimate RPM when no tachometer is present.')),
+    owner.rpmPreview
+   ]),
    E('div', { 'class': 'lf-actions' }, [ owner.applyButton, owner.applyNote ])
   ]);
  },
@@ -199,10 +235,13 @@ return view.extend({
   var owner = this, mode = this.selectedMode(), pwm = Number(this.pwmInput.value);
   if (!isFinite(pwm)) pwm = 0;
   pwm = Math.max(0, Math.min(100, Math.round(pwm)));
+  var maxRpm = Number(this.maxRpmInput.value);
+  if (!isFinite(maxRpm)) maxRpm = 3000;
+  maxRpm = Math.max(500, Math.min(10000, Math.round(maxRpm)));
   this.applyButton.disabled = true;
   this.applyNote.className = 'lf-apply-note';
   this.applyNote.textContent = _('Applying…');
-  return callApply(mode, pwm).then(function(result) {
+  return callApply(mode, pwm, maxRpm).then(function(result) {
    owner.applyButton.disabled = false;
    if (result && result.ok === false) {
     owner.applyNote.className = 'lf-apply-note lf-error';
