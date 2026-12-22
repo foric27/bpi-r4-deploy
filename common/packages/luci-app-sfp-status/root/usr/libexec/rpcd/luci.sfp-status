@@ -710,7 +710,7 @@ get_speed() {
 	local iface="$1"
 	local link_dump speed
 
-	link_dump="$($ETHTOOL_BIN -- "$iface" 2>/dev/null)"
+	link_dump="$($ETHTOOL_BIN "$iface" 2>/dev/null)"
 	speed="$(read_field "$link_dump" 'Speed')"
 
 	if [ -z "$speed" ] && [ -r "/sys/class/net/$iface/speed" ]; then
@@ -1084,7 +1084,7 @@ auto_detect_interface() {
 	local iface dom_dump
 
 	for iface in $(list_probe_interfaces); do
-		dom_dump="$($ETHTOOL_BIN -m -- "$iface" 2>/dev/null)"
+		dom_dump="$($ETHTOOL_BIN -m "$iface" 2>/dev/null)"
 		if is_dom_capable_dump "$dom_dump"; then
 			printf '%s\n' "$iface"
 			return 0
@@ -1108,7 +1108,7 @@ list_sfp_interfaces() {
 	[ -x "$ETHTOOL_BIN" ] || return 0
 
 	for iface in $(list_probe_interfaces); do
-		dom_dump="$($ETHTOOL_BIN -m -- "$iface" 2>/dev/null)"
+		dom_dump="$($ETHTOOL_BIN -m "$iface" 2>/dev/null)"
 		is_dom_capable_dump "$dom_dump" || continue
 		echo "$iface"
 	done
@@ -1173,10 +1173,10 @@ build_status_json() {
 		return 0
 	fi
 
-	dom_dump="$($ETHTOOL_BIN -m -- "$interface" 2>/dev/null)"
-	link_dump="$($ETHTOOL_BIN -- "$interface" 2>/dev/null)"
+	dom_dump="$($ETHTOOL_BIN -m "$interface" 2>/dev/null)"
+	link_dump="$($ETHTOOL_BIN "$interface" 2>/dev/null)"
 	speed="$(get_speed "$interface")"
-	stats_dump="$($ETHTOOL_BIN -S -- "$interface" 2>/dev/null)"
+	stats_dump="$($ETHTOOL_BIN -S "$interface" 2>/dev/null)"
 
 	if ! is_dom_capable_dump "$dom_dump"; then
 		json_add_unsupported_status "$interface" "$speed" 'SFP DOM data is not available on the selected interface.'
@@ -1240,10 +1240,10 @@ build_statuses_json() {
 	json_add_array modules
 
 	if [ -n "$interface" ]; then
-		dom_dump="$($ETHTOOL_BIN -m -- "$interface" 2>/dev/null)"
-		link_dump="$($ETHTOOL_BIN -- "$interface" 2>/dev/null)"
+		dom_dump="$($ETHTOOL_BIN -m "$interface" 2>/dev/null)"
+		link_dump="$($ETHTOOL_BIN "$interface" 2>/dev/null)"
 		speed="$(get_speed "$interface")"
-		stats_dump="$($ETHTOOL_BIN -S -- "$interface" 2>/dev/null)"
+		stats_dump="$($ETHTOOL_BIN -S "$interface" 2>/dev/null)"
 
 		json_add_object ''
 		if is_dom_capable_dump "$dom_dump"; then
@@ -1255,14 +1255,14 @@ build_statuses_json() {
 		json_close_object
 	else
 		for interface in $(list_probe_interfaces); do
-			dom_dump="$($ETHTOOL_BIN -m -- "$interface" 2>/dev/null)"
+			dom_dump="$($ETHTOOL_BIN -m "$interface" 2>/dev/null)"
 			if ! is_dom_capable_dump "$dom_dump"; then
 				continue
 			fi
 
-			link_dump="$($ETHTOOL_BIN -- "$interface" 2>/dev/null)"
+			link_dump="$($ETHTOOL_BIN "$interface" 2>/dev/null)"
 			speed="$(get_speed "$interface")"
-			stats_dump="$($ETHTOOL_BIN -S -- "$interface" 2>/dev/null)"
+			stats_dump="$($ETHTOOL_BIN -S "$interface" 2>/dev/null)"
 
 			json_add_object ''
 			json_add_supported_status "$interface" 1 "$dom_dump" "$link_dump" "$speed" "$stats_dump"
