@@ -1,0 +1,22 @@
+#!/bin/sh
+# Отключает сервисы, которые пакеты включают по умолчанию, но в проводном
+# маршрутизаторе они не нужны:
+#   ttyd            — веб-терминал на @lan без пароля и TLS;
+#   ksmbd           — SMB-сервер (порт 445);
+#   rsyncd          — rsync-демон (порт 873);
+#   collectd и luci_statistics — сбор статистики (RRD).
+# Пакеты остаются в образе: включить нужное можно вручную командой
+# /etc/init.d/<имя> enable (и, для ttyd, uci set ttyd.@ttyd[0].enable='1').
+# Скрипт выполняется на S10 до запуска служб (rcS), поэтому stop не нужен.
+
+if uci -q get ttyd.@ttyd[0] >/dev/null 2>&1; then
+	uci -q set ttyd.@ttyd[0].enable='0'
+	uci -q commit ttyd
+fi
+
+for svc in ttyd ksmbd rsyncd collectd luci_statistics; do
+	if [ -x "/etc/init.d/$svc" ]; then
+		"/etc/init.d/$svc" disable 2>/dev/null || true
+	fi
+done
+exit 0

@@ -1,3 +1,10 @@
+Subject: net: ethernet: mtk_eth_soc: reset GMAC Rx FSM before enabling Rx
+
+Pulses the Rx FIFO clear when (re-)enabling Rx so a GMAC left running a
+10G (XGMAC) interface and switched to SGMII/1000BASE-X restarts its Rx
+datapath clean instead of wedging with "GMAC Rx hang".
+Источник: собственный патч проекта bpi-r4-deploy (не из апстрима).
+
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -1136,6 +1136,19 @@

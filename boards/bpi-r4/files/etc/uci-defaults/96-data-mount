@@ -29,6 +29,10 @@ if ! uci -q show fstab | grep -q "\.label='data'"; then
 	uci commit fstab
 fi
 
+# Корневой образ не содержит /data, поэтому создаём точку монтирования до
+# ручного mount и до запуска fstab (START=11).
+mkdir -p /data
+
 # Если раздел уже смонтирован анонимно (в /mnt/<имя>), снимаем его и монтируем
 # в /data — чтобы данные были доступны по штатному пути уже в этой загрузке.
 if ! grep -q " /data " /proc/mounts; then
@@ -41,5 +45,4 @@ if ! grep -q " /data " /proc/mounts; then
 	done
 fi
 
-mkdir -p /data
 exit 0

@@ -38,22 +38,32 @@ fan: pwm-fan {
 85 °C → уровень 2 (128), 115 °C → уровень 3 (255). Драйвер `pwm-fan`
 регистрирует hwmon с именем `pwmfan` (`pwm1`, `pwm1_enable`) и cooling device
 с типом `pwm-fan` (`cur_state`, `max_state`). Тахометра в DTS нет, поэтому
-`fan*_input` отсутствует и обороты не измеряются — UI показывает «—».
+`fan*_input` в sysfs отсутствует, и фактические обороты не измеряются. Если
+`fan*_input` всё же появится, rpcd возьмёт измеренное значение; без тахометра
+обороты оцениваются по текущей скважности `pwm1` и настройке `max_rpm`
+(по умолчанию 3000 об/мин) и показываются в UI со знаком «≈».
 
 ## Файлы
 
 - `htdocs/luci-static/resources/view/fan.js` — страница (Status → Fan Control);
 - `root/usr/libexec/fan-control` — чтение sysfs и единственная запись `pwm1`
   (только при `mode=manual`);
-- `root/usr/libexec/rpcd/luci.fan` — метод `getStatus` для LuCI;
-- `root/etc/config/luci-fan` — UCI-конфигурация;
+- `root/usr/libexec/rpcd/luci.fan` — методы `getStatus` (чтение sysfs/UCI и
+  оценка оборотов по `pwm_raw`/`max_rpm`) и `apply` (сохранение `mode`,
+  `manual_pwm`, `max_rpm` и применение ШИМ только в `manual`);
+- `root/etc/config/luci-fan` — UCI-конфигурация (`mode`, `manual_pwm`,
+  `poll_interval`, `max_rpm`);
 - `root/etc/init.d/luci-fan` — разовое применение manual при старте/смене
-  конфигурации; в monitor не запускается;
+  конфигурации; сервис включается, но `start()` сразу выходит (no-op), если
+  `mode != manual`;
+- `root/etc/uci-defaults/luci-fan` — начальные безопасные значения UCI
+  (`mode=monitor`) и включение сервиса;
 - `po/ru/fan.po` — русский перевод.
 
 ## Сборка
 
 Пакет кладётся в дерево сборки как `package/luci-app-fan` (интеграция —
 `common/packages/*`), в конфигурации образа нужен
-`CONFIG_PACKAGE_luci-app-fan=y`. Зависимости: `luci-base`, `ubus`,
-`jsonfilter`; `coreutils-stat` не используется и удалён.
+`CONFIG_PACKAGE_luci-app-fan=y`. Зависимости: `luci-base` (он приносит `rpcd`;
+`ubus` и `ubusd` уже нужны базовой системе). `coreutils-stat` и `jsonfilter`
+пакетом не используются.

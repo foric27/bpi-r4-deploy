@@ -5,7 +5,8 @@
 # в основе которого скрипт jjm2473. Изменения для bpi-r4-deploy:
 #   * режим monitor (по умолчанию) только читает sysfs;
 #   * запись в pwm1 разрешена только при mode=manual из /etc/config/luci-fan;
-#   * убраны режимы smart/turbo, правка trip points ядра и оценка оборотов;
+#   * убраны режимы smart/turbo и правка trip points ядра; оценка оборотов
+#     по pwm_raw/max_rpm делается в rpcd (luci.fan), не здесь;
 #   * нет демона: apply вызывается один раз при старте или смене конфигурации.
 #
 # Использование: fan-control status | apply | pwm-set RAW
@@ -20,12 +21,32 @@ read_trimmed() {
 	printf '%s' "$value" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
 }
 
+normalize_uint() {
+	value=$(printf '%s' "$1" | sed 's/^0*//')
+	[ -n "$value" ] || value=0
+	printf '%s\n' "$value"
+}
+
 read_number() {
 	value=$(read_trimmed "$1") || return 1
 	[ -n "$value" ] || return 1
 	value=$(printf '%s\n' "$value" | sed -n 's/[^0-9]*\([0-9][0-9]*\).*/\1/p' | head -n1)
 	[ -n "$value" ] || return 1
-	printf '%s\n' "$value"
+	normalize_uint "$value"
+}
+
+# Температура в sysfs — миллиградусы Цельсия и может быть отрицательной.
+read_signed_number() {
+	value=$(read_trimmed "$1") || return 1
+	[ -n "$value" ] || return 1
+	sign=''
+	case "$value" in
+		-*) sign='-' ;;
+	esac
+	value=$(printf '%s\n' "$value" | sed -n 's/[^0-9]*\([0-9][0-9]*\).*/\1/p' | head -n1)
+	[ -n "$value" ] || return 1
+	value=$(normalize_uint "$value")
+	printf '%s%s\n' "$sign" "$value"
 }
 
 is_uint() {
@@ -40,7 +61,7 @@ is_uint() {
 }
 
 clamp_uint() {
-	value=$1
+	value=$(normalize_uint "$1")
 	minimum=$2
 	maximum=$3
 
@@ -52,7 +73,7 @@ clamp_uint() {
 read_uci_uint() {
 	value=$(uci -q get "${UCI_SECTION}.$1" 2>/dev/null)
 	is_uint "$value" || return 1
-	printf '%s\n' "$value"
+	normalize_uint "$value"
 }
 
 # Режим по умолчанию — monitor: любое неизвестное значение считается безопасным.
@@ -150,13 +171,13 @@ resolve_thermal() {
 		FAN_ZONE_TYPE=$(read_trimmed "$FAN_ZONE/type") || FAN_ZONE_TYPE=''
 	fi
 
-	FAN_ZONE_TEMP=$(read_number "$FAN_ZONE/temp") || FAN_ZONE_TEMP=''
+	FAN_ZONE_TEMP=$(read_signed_number "$FAN_ZONE/temp") || FAN_ZONE_TEMP=''
 	FAN_ZONE_POLICY=$(read_trimmed "$FAN_ZONE/policy") || FAN_ZONE_POLICY=''
 
 	# Самая высокая trip-точка зоны — верхняя граница шкалы температуры в UI.
 	for trip in "$FAN_ZONE"/trip_point_*_temp; do
 		[ -r "$trip" ] || continue
-		temp=$(read_number "$trip") || continue
+		temp=$(read_signed_number "$trip") || continue
 		if [ -z "$FAN_ZONE_MAX_TRIP" ] || [ "$temp" -gt "$FAN_ZONE_MAX_TRIP" ]; then
 			FAN_ZONE_MAX_TRIP=$temp
 		fi

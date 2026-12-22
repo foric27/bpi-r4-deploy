@@ -1,3 +1,10 @@
+Subject: arm64: dts: mediatek: add BPI-R4 LAN LEDs overlay
+
+Adds mt7988a-bananapi-bpi-r4-leds.dtso: bootconf_extra overlay that extends
+the PHY "gbe-led" pinctrl state of the four GbE PHYs with the LED1 (amber)
+pin group, leaving the pins owned by the PHY driver (mtk-ge-soc).
+Источник: собственный патч проекта bpi-r4-deploy (не из апстрима).
+
 --- /dev/null
 +++ b/arch/arm64/boot/dts/mediatek/mt7988a-bananapi-bpi-r4-leds.dtso
 @@ -0,0 +1,58 @@

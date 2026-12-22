@@ -1,7 +1,7 @@
 # This is free software, licensed under the Apache License, Version 2.0.
 
 # Пакет перенесён из проекта MedyMa/luci-app, каталог Luci-app/luci-app-sfp-status,
-# ветка main (https://github.com/MedyMa/luci-app); оригинал распространяется по
+# ветка main (апстрим — см. LINKS.md); оригинал распространяется по
 # лицензии Apache-2.0, заголовки и копирайты сохранены.
 # Что изменено относительно оригинала:
 #   * полная русификация: каталог po/zh_Hans заменён на po/ru (китайский перевод

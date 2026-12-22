@@ -1,16 +1,22 @@
+Subject: net: sfp: add quirks for Zaram, HSGQ and OEM XGS-PON modules
+
+Adds SFP_QUIRK_F entries for Zaram ZXOS11NPI, HSGQ NU-STICK1.0,
+OEM XGSPONST2001 and OEM XGSPONST2000 (XGS-PON SFP+ modules).
+Источник: собственный патч проекта bpi-r4-deploy (не из апстрима).
+
 --- a/drivers/net/phy/sfp.c
 +++ b/drivers/net/phy/sfp.c
 @@ -534,6 +534,14 @@
  	SFP_QUIRK("FS", "GPON-ONU-34-20BI", sfp_quirk_2500basex,
  		  sfp_fixup_ignore_tx_fault),
  
-+	//Zaram ZXOS11NPI XGS-PON module (SFP+)
-+	SFP_QUIRK_F("Zaram","ZXOS11NPI", sfp_fixup_ignore_tx_fault),
-+	//HSGQ NU-STICK1.0 XGS-PON module (SFP+)
-+	SFP_QUIRK_F("HSGQ","NU-STICK1.0", sfp_fixup_halny_gsfp),
-+	//OEM XGSPONST2001 XGS-PON module (SFP+)
-+	SFP_QUIRK_F("OEM","XGSPONST2001", sfp_fixup_halny_gsfp),
-+	SFP_QUIRK_F("OEM","XGSPONST2000" , sfp_fixup_halny_gsfp),
++	// Zaram ZXOS11NPI XGS-PON module (SFP+)
++	SFP_QUIRK_F("Zaram", "ZXOS11NPI", sfp_fixup_ignore_tx_fault),
++	// HSGQ NU-STICK1.0 XGS-PON module (SFP+)
++	SFP_QUIRK_F("HSGQ", "NU-STICK1.0", sfp_fixup_halny_gsfp),
++	// OEM XGSPONST2001 XGS-PON module (SFP+)
++	SFP_QUIRK_F("OEM", "XGSPONST2001", sfp_fixup_halny_gsfp),
++	SFP_QUIRK_F("OEM", "XGSPONST2000", sfp_fixup_halny_gsfp),
 +
  	SFP_QUIRK_F("HALNy", "HL-GSFP", sfp_fixup_halny_gsfp),
  

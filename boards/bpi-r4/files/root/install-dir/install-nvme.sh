@@ -73,6 +73,14 @@ esac
 
 ITB="/tmp/${ITB_NAME}"
 IMG="/tmp/${IMG_NAME}"
+SOURCE_IS_LOCAL=0
+
+# Удаляем только скачанные файлы; локальные файлы пользователя из /tmp не трогаем.
+cleanup_source() {
+    if [ "$SOURCE_IS_LOCAL" = "0" ]; then
+        rm -f "$ITB" "$IMG"
+    fi
+}
 
 printf "\n"
 printf "  Selected: %s\n" "$GH_TAG"
@@ -171,40 +179,52 @@ if [ -z "$SMART_SKIP" ]; then
     HEALTH=$(echo "$SMART_OUT" | grep "SMART overall-health" | grep -o "PASSED\|FAILED")
     if [ "$HEALTH" = "FAILED" ]; then
         printf "${RED}  [FAIL] SMART overall-health: FAILED${NC}\n"; FAIL=1
-    else
+    elif [ "$HEALTH" = "PASSED" ]; then
         printf "${GREEN}  [ OK ] SMART overall-health: PASSED${NC}\n"
+    else
+        printf "${YELLOW}  [WARN] SMART overall-health: not reported${NC}\n"; WARN=1
     fi
 
     CRIT=$(echo "$SMART_OUT" | grep "Critical Warning" | awk '{print $NF}')
-    if [ "$CRIT" != "0x00" ] && [ -n "$CRIT" ]; then
+    if [ -z "$CRIT" ]; then
+        printf "${YELLOW}  [WARN] Critical Warning: not reported${NC}\n"; WARN=1
+    elif [ "$CRIT" != "0x00" ]; then
         printf "${RED}  [FAIL] Critical Warning: %s${NC}\n" "$CRIT"; FAIL=1
     else
         printf "${GREEN}  [ OK ] Critical Warning: %s${NC}\n" "$CRIT"
     fi
 
     SPARE=$(echo "$SMART_OUT" | grep "Available Spare:" | grep -v Threshold | awk '{print $NF}' | tr -d '%')
-    if [ -n "$SPARE" ] && [ "$SPARE" -lt 10 ]; then
+    if [ -z "$SPARE" ]; then
+        printf "${YELLOW}  [WARN] Available Spare: not reported${NC}\n"; WARN=1
+    elif [ "$SPARE" -lt 10 ]; then
         printf "${RED}  [FAIL] Available Spare: %s%%${NC}\n" "$SPARE"; FAIL=1
     else
         printf "${GREEN}  [ OK ] Available Spare: %s%%${NC}\n" "$SPARE"
     fi
 
     USED=$(echo "$SMART_OUT" | grep "Percentage Used" | awk '{print $NF}' | tr -d '%')
-    if [ -n "$USED" ] && [ "$USED" -ge 100 ]; then
+    if [ -z "$USED" ]; then
+        printf "${YELLOW}  [WARN] Percentage Used: not reported${NC}\n"; WARN=1
+    elif [ "$USED" -ge 100 ]; then
         printf "${RED}  [FAIL] Percentage Used: %s%%${NC}\n" "$USED"; FAIL=1
     else
         printf "${GREEN}  [ OK ] Percentage Used: %s%%${NC}\n" "$USED"
     fi
 
     MEDIA_ERR=$(echo "$SMART_OUT" | grep "Media and Data Integrity Errors" | awk '{print $NF}')
-    if [ -n "$MEDIA_ERR" ] && [ "$MEDIA_ERR" -gt 0 ]; then
+    if [ -z "$MEDIA_ERR" ]; then
+        printf "${YELLOW}  [WARN] Media and Data Integrity Errors: not reported${NC}\n"; WARN=1
+    elif [ "$MEDIA_ERR" -gt 0 ]; then
         printf "${YELLOW}  [WARN] Media and Data Integrity Errors: %s${NC}\n" "$MEDIA_ERR"; WARN=1
     else
         printf "${GREEN}  [ OK ] Media and Data Integrity Errors: %s${NC}\n" "$MEDIA_ERR"
     fi
 
     TEMP=$(echo "$SMART_OUT" | grep "^Temperature:" | awk '{print $2}')
-    if [ -n "$TEMP" ] && [ "$TEMP" -ge 70 ]; then
+    if [ -z "$TEMP" ]; then
+        printf "${YELLOW}  [WARN] Disk temperature: not reported${NC}\n"; WARN=1
+    elif [ "$TEMP" -ge 70 ]; then
         printf "${YELLOW}  [WARN] Disk temperature: %s C${NC}\n" "$TEMP"; WARN=1
     else
         printf "${GREEN}  [ OK ] Disk temperature: %s C${NC}\n" "$TEMP"
@@ -241,6 +261,7 @@ read USE_LOCAL
 
 case "$USE_LOCAL" in
     2)
+        SOURCE_IS_LOCAL=1
         printf "\n        INFO: Using local files from /tmp\n"
         printf "        Expecting the files of %s:\n" "$GH_TAG"
         printf "          %s\n          %s\n" "$ITB" "$IMG"
@@ -295,14 +316,17 @@ case "$USE_LOCAL" in
         printf "        OK -- network available\n\n"
 
         printf "        Checking release availability...\n"
-        HTTP_CODE=$(wget --server-response --spider "$ITB_URL" 2>&1 | grep "HTTP/" | tail -1 | awk '{print $2}')
-        if [ "$HTTP_CODE" != "200" ]; then
-            printf "\n${RED}ERROR: Release not found on GitHub (tag: %s).\n" "$GH_TAG"
-            printf "       The build has not been created yet.\n"
-            printf "       Please run the GitHub Actions workflow first:\n"
-            printf "       https://github.com/${GH_USER}/${GH_REPO}/actions\n\n${NC}"
-            exit 1
-        fi
+        for CHECK_URL in "$ITB_URL" "$IMG_URL"; do
+            HTTP_CODE=$(wget --server-response --spider "$CHECK_URL" 2>&1 | grep "HTTP/" | tail -1 | awk '{print $2}')
+            if [ "$HTTP_CODE" != "200" ]; then
+                printf "\n${RED}ERROR: Release not found on GitHub (tag: %s).\n" "$GH_TAG"
+                printf "       Missing asset: %s\n" "${CHECK_URL##*/}"
+                printf "       The build has not been created yet.\n"
+                printf "       Please run the GitHub Actions workflow first:\n"
+                printf "       https://github.com/${GH_USER}/${GH_REPO}/actions\n\n${NC}"
+                exit 1
+            fi
+        done
         printf "        OK -- release available\n\n"
 
         printf "        Downloading %s...\n" "$ITB_NAME"
@@ -345,7 +369,7 @@ case "$CONFIRM" in
     *)
         printf "\n${RED}  Installation cancelled.${NC}\n"
         printf "  Confirmation requires typing YES (case does not matter); you entered: '%s'\n\n" "$CONFIRM"
-        rm -f "$ITB" "$IMG"
+        cleanup_source
         exit 1
         ;;
 esac
@@ -368,13 +392,19 @@ if command -v wipefs >/dev/null 2>&1; then
 else
     printf "        WARNING: wipefs not found, continuing\n"
 fi
-dd if=/dev/zero of="$NVME_DEV" bs=1M count=100 conv=fsync
+if ! dd if=/dev/zero of="$NVME_DEV" bs=1M count=100 conv=fsync; then
+    printf "\n${RED}ERROR: wiping the NVMe disk (dd zero) failed.${NC}\n\n"
+    cleanup_source
+    exit 1
+fi
 sync
 printf "        OK -- disk wiped\n\n"
 printf "        Writing partition layout (nvme-img.bin)...\n"
 dd if="$IMG" of="$NVME_DEV" bs=1M conv=fsync
 if [ $? -ne 0 ]; then
-    printf "\n${RED}ERROR: dd nvme-img.bin failed.${NC}\n\n"; exit 1
+    printf "\n${RED}ERROR: dd nvme-img.bin failed.${NC}\n\n"
+    cleanup_source
+    exit 1
 fi
 sync
 partprobe "$NVME_DEV" 2>/dev/null
@@ -391,6 +421,7 @@ sgdisk -d 2 "$NVME_DEV" >/dev/null 2>&1 || true
 
 if ! sgdisk -n "1:${P1_START}:${P1_END}" "$NVME_DEV" >/dev/null 2>&1; then
     printf "\n${RED}ERROR: failed to create boot partition (p1: %s..%s).${NC}\n\n" "$P1_START" "$P1_END"
+    cleanup_source
     exit 1
 fi
 sgdisk -t 1:8300 "$NVME_DEV" >/dev/null 2>&1 || true
@@ -399,6 +430,7 @@ sgdisk -c 1:boot "$NVME_DEV" >/dev/null 2>&1 || true
 if ! sgdisk -n "2:${P2_START}:${P2_END}" "$NVME_DEV" >/dev/null 2>&1; then
     printf "\n${RED}ERROR: failed to create production partition (p2: %s..%s).${NC}\n" "$P2_START" "$P2_END"
     printf "       The disk may be smaller than the requested layout.\n\n"
+    cleanup_source
     exit 1
 fi
 # Тип 0xFFFF — служебный код OpenWrt для production. sgdisk предупреждает о
@@ -413,6 +445,20 @@ sleep 2
 if [ ! -b "${NVME_DEV}p1" ] || [ ! -b "${NVME_DEV}p2" ]; then
     printf "\n${RED}ERROR: partitions were not created (${NVME_DEV}p1/p2 missing).${NC}\n"
     printf "       Check kernel messages (dmesg) and retry.\n\n"
+    cleanup_source
+    exit 1
+fi
+
+# Проверяем фактическую геометрию через sysfs: узлы p1/p2 могли остаться от
+# образа nvme-img.bin, поэтому одних [ -b ] мало — сверяем начало разделов.
+P1_START_ACTUAL=$(cat "/sys/class/block/$(basename "$NVME_DEV")p1/start" 2>/dev/null || true)
+P2_START_ACTUAL=$(cat "/sys/class/block/$(basename "$NVME_DEV")p2/start" 2>/dev/null || true)
+if [ "$P1_START_ACTUAL" != "$P1_START" ] || [ "$P2_START_ACTUAL" != "$P2_START" ]; then
+    printf "\n${RED}ERROR: new partition table is not active.${NC}\n"
+    printf "       p1 starts at '%s' (expected %s), p2 starts at '%s' (expected %s).\n" \
+        "$P1_START_ACTUAL" "$P1_START" "$P2_START_ACTUAL" "$P2_START"
+    printf "       Check kernel messages (dmesg) and retry.\n\n"
+    cleanup_source
     exit 1
 fi
 
@@ -421,44 +467,100 @@ printf "        OK\n\n"
 printf "        Formatting boot partition (p1 ext4)...\n"
 if ! mkfs.ext4 -F "${NVME_DEV}p1"; then
     printf "\n${RED}ERROR: mkfs.ext4 on p1 failed.${NC}\n\n"
+    cleanup_source
     exit 1
 fi
 printf "        OK\n\n"
 
 printf "        Writing kernel to p1...\n"
 mkdir -p /mnt/nvme
-mount "${NVME_DEV}p1" /mnt/nvme
-cp "$ITB" /mnt/nvme/bpi-r4.itb
+if ! mount "${NVME_DEV}p1" /mnt/nvme; then
+    printf "\n${RED}ERROR: failed to mount %s on /mnt/nvme.${NC}\n\n" "${NVME_DEV}p1"
+    cleanup_source
+    exit 1
+fi
+if ! cp "$ITB" /mnt/nvme/bpi-r4.itb; then
+    umount /mnt/nvme 2>/dev/null || true
+    printf "\n${RED}ERROR: failed to copy kernel to p1.${NC}\n\n"
+    cleanup_source
+    exit 1
+fi
 sync
-umount "${NVME_DEV}p1"
+if [ ! -f /mnt/nvme/bpi-r4.itb ]; then
+    umount /mnt/nvme 2>/dev/null || true
+    printf "\n${RED}ERROR: /mnt/nvme/bpi-r4.itb missing after copy.${NC}\n\n"
+    cleanup_source
+    exit 1
+fi
+if ! umount "${NVME_DEV}p1"; then
+    printf "\n${RED}ERROR: failed to unmount %s.${NC}\n\n" "${NVME_DEV}p1"
+    cleanup_source
+    exit 1
+fi
 printf "        OK -- kernel written to p1\n\n"
 
 printf "        Writing rootfs to p2 (raw FIT)...\n"
 dd if="$ITB" of="${NVME_DEV}p2" bs=1M conv=fsync
 if [ $? -ne 0 ]; then
-    printf "\n${RED}ERROR: dd rootfs failed.${NC}\n\n"; exit 1
+    printf "\n${RED}ERROR: dd rootfs failed.${NC}\n\n"
+    cleanup_source
+    exit 1
 fi
 sync
 printf "        OK -- rootfs written to p2\n\n"
 
 printf "        Creating data partition (p3)...\n"
-sgdisk -e "$NVME_DEV" >/dev/null 2>&1 || true
+if ! sgdisk -e "$NVME_DEV" >/dev/null 2>&1; then
+    printf "\n${RED}ERROR: sgdisk -e failed (could not move backup GPT).${NC}\n\n"
+    cleanup_source
+    exit 1
+fi
 if ! sgdisk -n 3:0:0 "$NVME_DEV" >/dev/null 2>&1; then
     printf "\n${RED}ERROR: failed to create data partition (p3).${NC}\n\n"
+    cleanup_source
     exit 1
 fi
 sgdisk -t 3:8300 "$NVME_DEV" >/dev/null 2>&1 || true
 sgdisk -c 3:data "$NVME_DEV" >/dev/null 2>&1 || true
 partprobe "$NVME_DEV" 2>/dev/null || true
 sleep 2
+if [ ! -b "${NVME_DEV}p3" ]; then
+    printf "\n${RED}ERROR: data partition (${NVME_DEV}p3) was not created.${NC}\n\n"
+    cleanup_source
+    exit 1
+fi
+P3_START_ACTUAL=$(cat "/sys/class/block/$(basename "$NVME_DEV")p3/start" 2>/dev/null || true)
+P3_SIZE_ACTUAL=$(cat "/sys/class/block/$(basename "$NVME_DEV")p3/size" 2>/dev/null || true)
+if [ -z "$P3_START_ACTUAL" ] || [ -z "$P3_SIZE_ACTUAL" ]; then
+    printf "\n${RED}ERROR: could not read geometry of ${NVME_DEV}p3 from sysfs.${NC}\n\n"
+    cleanup_source
+    exit 1
+fi
+if [ "$NVME_SECTORS" -gt 0 ]; then
+    P3_END_ACTUAL=$((P3_START_ACTUAL + P3_SIZE_ACTUAL))
+    P3_MIN_END=$((NVME_SECTORS - GPT_TAIL_SECTORS))
+    if [ "$P3_END_ACTUAL" -lt "$P3_MIN_END" ]; then
+        printf "\n${RED}ERROR: data partition p3 does not reach the end of the disk.${NC}\n"
+        printf "       p3 ends at sector %s, disk has %s sectors.\n\n" "$P3_END_ACTUAL" "$NVME_SECTORS"
+        cleanup_source
+        exit 1
+    fi
+fi
 umount "${NVME_DEV}p3" 2>/dev/null || true
 if ! mkfs.ext4 -F -L data "${NVME_DEV}p3"; then
     printf "\n${RED}ERROR: mkfs.ext4 on p3 failed.${NC}\n\n"
+    cleanup_source
     exit 1
 fi
 printf "        OK -- p3 data partition created\n\n"
 
-rm -f "$ITB" "$IMG"
+# Локальные файлы для тестов оставляем, удаляем только скачанные.
+if [ "$SOURCE_IS_LOCAL" = "0" ]; then
+    rm -f "$ITB" "$IMG"
+    printf "        OK -- cleanup done\n"
+else
+    printf "        INFO: kept local files %s and %s\n" "$ITB" "$IMG"
+fi
 
 # || 7. Завершение |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 

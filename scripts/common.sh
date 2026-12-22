@@ -15,22 +15,146 @@ copy_file_p() {
 	\cp -p "$src" "$dst"
 }
 
-# Копирует все *.patch из каталога в целевой (идемпотентно, mtime сохраняется).
-copy_patches() {
-	local src=$1 dst=$2 p
-	mkdir -p "$dst"
-	for p in "$src"/*.patch; do
-		[ -f "$p" ] || continue
-		copy_file_p "$p" "$dst/$(basename "$p")"
+# Манифесты копий: помним, какие файлы и из какого источника мы положили в
+# целевой каталог, чтобы при --inc удалять из дерева только наши устаревшие
+# копии и не трогать чужие/апстримные файлы в том же каталоге. Каталог лежит
+# вне сборочных деревьев: переживает autobuild clean и prepare; при полном
+# сбросе деревьев устаревшие записи просто не находят файлов и перезаписываются.
+# Копии, сделанные старой версией скрипта до появления манифеста, на первом
+# --inc не отслеживаются — для их чистки нужен полный сброс дерева.
+COPY_STATE="$REPO/.agent/copy-manifests"
+
+_copy_manifest_file() {
+	local dst=$1
+	mkdir -p "$COPY_STATE"
+	printf '%s/copies-%s.list' "$COPY_STATE" \
+		"$(printf '%s' "$dst" | sha256sum | cut -d' ' -f1)"
+}
+
+# Удаляет пустые каталоги, оставшиеся после удаления файла $2 внутри $1.
+_prune_empty_dirs() {
+	local base=$1 rel=$2 dir
+	dir=$(dirname -- "$rel")
+	while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
+		rmdir -- "$base/$dir" 2>/dev/null || break
+		dir=$(dirname -- "$dir")
 	done
 }
 
-# Копирует дерево поверх, сохраняя mtime файлов (-p): изменённые файлы
-# копируются, неизменные сохраняют старое время.
-copy_tree_p() {
-	local src=$1 dst=$2
+# Синхронизирует манифест для пары источник→цель и удаляет устаревшие копии.
+# $1 — абсолютный путь источника, $2 — абсолютный путь цели, $3 — файл со
+# списком текущих относительных путей источника (по одному на строку).
+_copy_manifest_sync() {
+	local src=$1 dst=$2 list=$3
+	local mf tmp rel owner owners remaining last
+	local -A owners_map=()
+	local -A current=()
+
+	mf=$(_copy_manifest_file "$dst")
+	if [ -f "$mf" ]; then
+		while IFS=$'\t' read -r rel owner; do
+			[ -n "$rel" ] || continue
+			owners_map["$rel"]+="${owner}"$'\n'
+		done <"$mf"
+	fi
+	while IFS= read -r rel; do
+		[ -n "$rel" ] || continue
+		current["$rel"]=1
+	done <"$list"
+
+	for rel in "${!owners_map[@]}"; do
+		owners=${owners_map[$rel]}
+		printf '%s' "$owners" | grep -Fxq -- "$src" || continue
+		[ -n "${current[$rel]:-}" ] && continue
+		remaining=$(printf '%s\n' "$owners" | grep -Fxv -- "$src" || true)
+		if [ -n "$remaining" ]; then
+			# Путь принадлежит ещё одному источнику (например, common и
+			# boards): возвращаем его версию, не удаляя файл.
+			owners_map["$rel"]="$remaining"$'\n'
+			last=$(printf '%s\n' "$remaining" | tail -n1)
+			if [ -e "$last/$rel" ]; then
+				mkdir -p "$dst/$(dirname -- "$rel")"
+				\cp -P -p -- "$last/$rel" "$dst/$rel"
+			fi
+		else
+			unset 'owners_map[$rel]'
+			rm -f -- "$dst/$rel"
+			_prune_empty_dirs "$dst" "$rel"
+		fi
+	done
+
+	for rel in "${!current[@]}"; do
+		owners=${owners_map[$rel]:-}
+		if ! printf '%s' "$owners" | grep -Fxq -- "$src"; then
+			owners_map["$rel"]="${owners}${src}"$'\n'
+		fi
+	done
+
+	tmp=$(mktemp "$COPY_STATE/.manifest.XXXXXX")
+	{
+		while IFS= read -r rel; do
+			[ -n "$rel" ] || continue
+			while IFS= read -r owner; do
+				[ -n "$owner" ] || continue
+				printf '%s\t%s\n' "$rel" "$owner"
+			done <<<"${owners_map[$rel]}"
+		done < <(printf '%s\n' "${!owners_map[@]}" | sort)
+	} >"$tmp"
+	mv -f -- "$tmp" "$mf"
+}
+
+# Копирует все *.patch из каталога в целевой (идемпотентно, mtime сохраняется)
+# и убирает из цели ранее скопированные отсюда патчи, которых больше нет.
+copy_patches() {
+	local src=$1 dst=$2 p rel src_abs dst_abs list
 	mkdir -p "$dst"
-	\cp -R -p "$src/." "$dst/"
+	src_abs=$(realpath -m -- "$src")
+	dst_abs=$(cd "$dst" && pwd)
+	list=$(mktemp)
+	if [ -d "$src" ]; then
+		for p in "$src"/*.patch; do
+			[ -f "$p" ] || continue
+			rel=$(basename -- "$p")
+			copy_file_p "$p" "$dst/$rel"
+			printf '%s\n' "$rel" >>"$list"
+		done
+	fi
+	sort -o "$list" "$list"
+	_copy_manifest_sync "$src_abs" "$dst_abs" "$list"
+	rm -f -- "$list"
+}
+
+# Копирует дерево поверх, сохраняя mtime файлов (-p): изменённые файлы
+# копируются, неизменные сохраняют старое время; ранее скопированные отсюда
+# и удалённые из источника файлы убираются из цели.
+copy_tree_p() {
+	local src=$1 dst=$2 rel src_abs dst_abs list
+	mkdir -p "$dst"
+	[ -d "$src" ] || { echo "ошибка: каталог-источник не найден: $src" >&2; return 1; }
+	src_abs=$(realpath -m -- "$src")
+	dst_abs=$(cd "$dst" && pwd)
+	list=$(mktemp)
+	(
+		cd "$src" &&
+			find . \( -type f -o -type l \) -print |
+			sed 's|^\./||' | LC_ALL=C sort
+	) >"$list"
+	while IFS= read -r rel; do
+		[ -n "$rel" ] || continue
+		mkdir -p "$dst/$(dirname -- "$rel")"
+		if [ -L "$src/$rel" ]; then
+			if [ -L "$dst/$rel" ] &&
+				[ "$(readlink -- "$dst/$rel")" = "$(readlink -- "$src/$rel")" ]; then
+				continue
+			fi
+			rm -f -- "$dst/$rel"
+			\cp -P -p -- "$src/$rel" "$dst/$rel"
+		else
+			copy_file_p "$src/$rel" "$dst/$rel"
+		fi
+	done <"$list"
+	_copy_manifest_sync "$src_abs" "$dst_abs" "$list"
+	rm -f -- "$list"
 }
 
 # --- Состояние для --inc -----------------------------------------------------
@@ -82,12 +206,13 @@ feeds_forget_installed() {
 	rm -f "$INCR_STATE/feeds.installed"
 }
 
-# Хэш входных данных .config: board-конфиг + значения, которые дописывает
-# add_config (плюс CCACHE_DIR). Считается в build.sh и входит в отпечаток
-# входных данных инкрементальной сборки (tmp/.build-state/fingerprint).
-# Пропуск перезаписи .config и `make defconfig` по этому хэшу сознательно НЕ
-# делается: в t22 такой пропуск откатили — прогон упал на syncconfig с новым
-# символом NVME_MULTIPATH (NEW). Defconfig выполняется всегда.
+# Хэш board-конфига и CCACHE_DIR. add_config дописывает константы (пакеты
+# TF-A для 4/8 ГБ, DEVEL/CCACHE); их правки попадают в отпечаток через хэш
+# scripts/ в build_fingerprint. Используется в build_fingerprint, поэтому
+# смена CCACHE_DIR тоже инвалидирует --inc. Пропуск перезаписи .config и
+# `make defconfig` по этому хэшу сознательно НЕ делается: в t22 такой пропуск
+# откатили — прогон упал на syncconfig с новым символом NVME_MULTIPATH (NEW).
+# Defconfig выполняется всегда.
 config_input_fingerprint() {
 	{ sha256sum <"$1"; printf '%s\n' "${CCACHE_DIR:-}"; } | sha256sum | cut -d' ' -f1
 }
@@ -105,13 +230,15 @@ missing_config_packages() {
 		done; } || true
 }
 
-# Отпечаток всех входных данных сборки (наши файлы, HEAD деревьев, набор фидов).
+# Отпечаток всех входных данных сборки (наши файлы, board-конфиг и CCACHE_DIR,
+# HEAD деревьев, набор фидов).
 # Если он не менялся с прошлой успешной сборки и образы на месте, --inc сразу
 # сообщает «нечего делать». Вызывать из каталога openwrt.
 build_fingerprint() {
 	{
 		find "$REPO/build.sh" "$REPO/pins.conf" "$REPO/scripts" "$REPO/boards" "$REPO/common" \
 			-type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum
+		config_input_fingerprint "$REPO/boards/$BOARD/configs/$VARIANT.config"
 		git -C "$REPO/openwrt" rev-parse HEAD 2>/dev/null || true
 		git -C "$REPO/mtk-openwrt-feeds" rev-parse HEAD 2>/dev/null || true
 		feeds_fingerprint
@@ -226,6 +353,8 @@ add_common_tree_patches() {
 
 # Файлы, попадающие в образ: common/files, затем файлы платы поверх них.
 add_files() {
+	local srcpkg pkgdir pkgname build_stamp
+
 	copy_tree_p "$REPO/common/files" files
 	copy_tree_p "$REPO/boards/$BOARD/files" files
 
@@ -243,9 +372,11 @@ add_files() {
 		# Last-Modified статики LuCI. Если mtime не меняется от сборки к сборке,
 		# браузер считает кэш свежим (эвристика по Last-Modified) и показывает
 		# старую страницу даже после прошивки — так было с view/fan.js.
-		for pkgdir in package/luci-app-*; do
+		for srcpkg in "$REPO"/common/packages/*/; do
+			[ -f "$srcpkg/Makefile" ] || continue
+			pkgname=$(basename -- "$srcpkg")
+			pkgdir="package/$pkgname"
 			[ -d "$pkgdir" ] || continue
-			pkgname=${pkgdir#package/}
 			find "$pkgdir" -type f -exec touch {} +
 			# apk ставит файлы с временем из get_source_date_epoch.sh, а для
 			# каталога пакета он берёт дату коммита OpenWrt (в нашем случае

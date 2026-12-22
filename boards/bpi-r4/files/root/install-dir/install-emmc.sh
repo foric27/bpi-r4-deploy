@@ -72,6 +72,14 @@ case "$VARIANT" in
 esac
 
 EMMC_IMG="/tmp/${EMMC_NAME}"
+SOURCE_IS_LOCAL=0
+
+# Удаляем только скачанный файл; локальный файл пользователя из /tmp не трогаем.
+cleanup_source() {
+    if [ "$SOURCE_IS_LOCAL" = "0" ]; then
+        rm -f "$EMMC_IMG"
+    fi
+}
 
 printf "\n"
 printf "  Selected: %s\n" "$GH_TAG"
@@ -127,6 +135,7 @@ read USE_LOCAL
 
 case "$USE_LOCAL" in
     2)
+        SOURCE_IS_LOCAL=1
         printf "\n"
         printf "        INFO: Using local files from /tmp\n"
         printf "        Expecting: %s\n" "$EMMC_IMG"
@@ -238,7 +247,7 @@ case "$CONFIRM" in
     *)
         printf "\n${RED}  Installation cancelled.${NC}\n"
         printf "  Confirmation requires typing YES (case does not matter); you entered: '%s'\n\n" "$CONFIRM"
-        rm -f "$EMMC_IMG"
+        cleanup_source
         exit 1
         ;;
 esac
@@ -253,14 +262,18 @@ if command -v wipefs >/dev/null 2>&1; then
 else
     printf "        WARNING: wipefs not found, continuing\n"
 fi
-dd if=/dev/zero of="$EMMC_DEV" bs=1M count=100 conv=fsync
+if ! dd if=/dev/zero of="$EMMC_DEV" bs=1M count=100 conv=fsync; then
+    printf "\n${RED}ERROR: wiping the eMMC (dd zero) failed.${NC}\n\n"
+    cleanup_source
+    exit 1
+fi
 sync
 printf "        OK -- disk wiped\n\n"
 printf "        Writing image to %s...\n" "$EMMC_DEV"
 dd if="$EMMC_IMG" of="$EMMC_DEV" bs=1M conv=fsync
 if [ $? -ne 0 ]; then
     printf "\n${RED}ERROR: dd failed.${NC}\n\n"
-    rm -f "$EMMC_IMG"
+    cleanup_source
     exit 1
 fi
 sync
@@ -282,30 +295,68 @@ PNUM=$(sgdisk -p "$EMMC_DEV" 2>/dev/null | awk '$NF=="production"{print $1}')
 if [ -z "$PNUM" ]; then
     printf "\n${RED}ERROR: 'production' partition not found in the image GPT.${NC}\n"
     printf "       The eMMC image is corrupt or from an incompatible build.\n\n"
+    cleanup_source
     exit 1
 fi
 if ! parted -s "$EMMC_DEV" resizepart "$PNUM" 100%; then
     printf "\n${RED}ERROR: failed to resize partition %s to fill eMMC.${NC}\n\n" "$PNUM"
+    cleanup_source
     exit 1
 fi
 partprobe "$EMMC_DEV" 2>/dev/null || true
 printf "        OK -- production fills eMMC (f2fs overlay fills on first boot)\n\n"
 
 printf "        Writing BL2 to boot partition...\n"
-echo 0 > /sys/block/mmcblk0boot0/force_ro
-dd if="$EMMC_IMG" of="$EMMC_BOOT" bs=512 skip=34 count=512 conv=fsync
+# Путь через basename от EMMC_BOOT, чтобы не зависеть от захардкоженного имени.
+if ! echo 0 > "/sys/block/$(basename "$EMMC_BOOT")/force_ro"; then
+    printf "\n${RED}ERROR: failed to clear force_ro on %s.${NC}\n\n" "$EMMC_BOOT"
+    cleanup_source
+    exit 1
+fi
+if ! dd if="$EMMC_IMG" of="$EMMC_BOOT" bs=512 skip=34 count=512 conv=fsync; then
+    printf "\n${RED}ERROR: dd BL2 to %s failed.${NC}\n\n" "$EMMC_BOOT"
+    cleanup_source
+    exit 1
+fi
 sync
-printf "        OK -- BL2 written\n\n"
+# Сверяем записанные 512 секторов BL2 с фрагментом образа (skip=34).
+BL2_READ="/tmp/.bl2-read.$$"
+BL2_REF="/tmp/.bl2-ref.$$"
+if ! dd if="$EMMC_BOOT" of="$BL2_READ" bs=512 count=512 2>/dev/null ||
+    ! dd if="$EMMC_IMG" of="$BL2_REF" bs=512 skip=34 count=512 2>/dev/null; then
+    rm -f "$BL2_READ" "$BL2_REF"
+    printf "\n${RED}ERROR: could not read back BL2 from %s.${NC}\n\n" "$EMMC_BOOT"
+    cleanup_source
+    exit 1
+fi
+BL2_EXPECTED=$(sha256sum "$BL2_REF" | awk '{print $1}')
+BL2_ACTUAL=$(sha256sum "$BL2_READ" | awk '{print $1}')
+rm -f "$BL2_READ" "$BL2_REF"
+if [ "$BL2_EXPECTED" != "$BL2_ACTUAL" ]; then
+    printf "\n${RED}ERROR: BL2 verify failed (%s does not match image).${NC}\n\n" "$EMMC_BOOT"
+    cleanup_source
+    exit 1
+fi
+printf "        OK -- BL2 written and verified\n\n"
 
 # || 7. Загрузочный раздел и уборка |||||||||||||||||||||||||||||||||||||||||
 
 printf "[ 7/7 ] Finalizing...\n"
 
-mmc bootpart enable 1 1 "$EMMC_DEV"
+if ! mmc bootpart enable 1 1 "$EMMC_DEV"; then
+    printf "\n${RED}ERROR: mmc bootpart enable failed.${NC}\n\n"
+    cleanup_source
+    exit 1
+fi
 printf "        OK -- eMMC boot partition set\n"
 
-rm -f "$EMMC_IMG"
-printf "        OK -- cleanup done\n"
+# Локальные файлы для тестов оставляем, удаляем только скачанные.
+if [ "$SOURCE_IS_LOCAL" = "0" ]; then
+    rm -f "$EMMC_IMG"
+    printf "        OK -- cleanup done\n"
+else
+    printf "        INFO: kept local file %s\n" "$EMMC_IMG"
+fi
 printf "\n"
 
 printf "${GREEN}=================================================${NC}\n"

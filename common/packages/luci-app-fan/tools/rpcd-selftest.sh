@@ -6,8 +6,8 @@
 # Запуск: sh tools/rpcd-selftest.sh
 set -eu
 
-PKG_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-REPO_DIR=$(CDPATH= cd -- "$PKG_DIR/../../.." && pwd)
+PKG_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+REPO_DIR=$(CDPATH='' cd -- "$PKG_DIR/../../.." && pwd)
 RPCD="$PKG_DIR/root/usr/libexec/rpcd/luci.fan"
 HOST_BIN="$REPO_DIR/openwrt/staging_dir/host/bin"
 HOST_JSHN="$HOST_BIN/jshn"
@@ -18,11 +18,16 @@ if [ ! -x "$HOST_JSHN" ] || [ ! -r "$HOST_JSHN_LIB" ]; then
 	exit 0
 fi
 
-# jshn.sh использует `export --`, которого нет в dash; на устройстве это
-# busybox ash. Локально исполняем тем же классом shell — bash/ash.
+# jshn.sh использует `export -n` и `[[ ... ]]`, которых нет в dash; на
+# устройстве это busybox ash. Локально исполняем тем же классом shell — bash/ash.
 RUNTIME_SHELL=$(command -v bash 2>/dev/null || true)
 if [ -z "$RUNTIME_SHELL" ]; then
 	echo 'SKIP: bash/ash is required to source jshn.sh locally' >&2
+	exit 0
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+	echo 'SKIP: node is required for JSON checks' >&2
 	exit 0
 fi
 
@@ -190,7 +195,7 @@ fc_applies() {
 echo '== list =='
 list=$(IPKG_INSTROOT="$ROOT" PATH="$STUB:$HOST_BIN:$PATH" "$RUNTIME_SHELL" "$RPCD" list)
 json_contains "$list" '"getStatus":{}'
-json_contains "$list" '"apply":{"mode":"mode","pwm":"pwm","max_rpm":"max_rpm"}'
+json_contains "$list" '"apply":{"mode":"string","pwm":"int","max_rpm":"int"}'
 echo "list: $list"
 
 echo '== rpm: оценка по pwm_raw и max_rpm =='

@@ -5,6 +5,8 @@
 # shellcheck disable=SC3043
 # local — расширение busybox ash (это /bin/sh в OpenWrt); в POSIX-режиме
 # анализатор считает его неопределённым, но для нашей прошивки это ложное срабатывание.
+# shellcheck disable=SC3067
+# test -O (владелец = euid) поддерживается busybox ash; для кэша проверяем root.
 
 . "${IPKG_INSTROOT}/usr/share/libubox/jshn.sh"
 
@@ -24,7 +26,8 @@ cache_file_for() {
 cache_is_fresh() {
 	local file="$1" now mtime age
 
-	[ -r "$file" ] || return 1
+	ensure_cache_dir || return 1
+	[ ! -L "$file" ] && [ -f "$file" ] && [ -O "$file" ] || return 1
 	now="$(date +%s 2>/dev/null)" || return 1
 	# busybox: у stat в образе нет, время правки берём через date -r.
 	mtime="$(date -r "$file" +%s 2>/dev/null)" || return 1
@@ -33,16 +36,29 @@ cache_is_fresh() {
 	[ "$age" -ge 0 ] && [ "$age" -lt "$CACHE_TTL" ]
 }
 
+# Приватный каталог кэша: только root, без симлинков. При IPKG_INSTROOT
+# (работа не на устройстве) кэш не используется.
+ensure_cache_dir() {
+	[ -z "$IPKG_INSTROOT" ] || return 1
+	[ -L "$CACHE_DIR" ] && return 1
+	if [ ! -d "$CACHE_DIR" ]; then
+		mkdir -m 700 "$CACHE_DIR" 2>/dev/null || return 1
+	fi
+	[ ! -L "$CACHE_DIR" ] && [ -d "$CACHE_DIR" ] && [ -O "$CACHE_DIR" ] || return 1
+	chmod 700 "$CACHE_DIR" 2>/dev/null || return 1
+}
+
 write_cache() {
 	local file="$1" content="$2"
 
-	[ -n "$IPKG_INSTROOT" ] && return 0
-	mkdir -p "$CACHE_DIR" 2>/dev/null || return 0
+	ensure_cache_dir || return 0
+	[ ! -L "$file" ] || return 0
+	[ ! -e "$file" ] || [ -f "$file" ] || return 0
 	printf '%s\n' "$content" > "$file" 2>/dev/null || true
 }
 
 is_valid_interface() {
-	printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_.:-]+$'
+	printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_.:][A-Za-z0-9_.:-]*$'
 }
 
 list_interfaces() {
@@ -273,6 +289,89 @@ format_decimal() {
 		else
 			printf "%.2f%s\n", scaled, suffix
 	}'
+}
+
+# SFF-8472 A0h, байт 92, бит 6: в модуле реализована цифровая диагностика
+# (Digital Diagnostic Monitoring); при её наличии в сыром дампе есть A2h.
+eeprom_optical_diagnostics() {
+	local code
+
+	code=$(read_eeprom_byte_dec "$1" 92)
+	if [ -n "$code" ] && [ $((code & 64)) -ne 0 ]; then
+		printf 'Yes\n'
+	else
+		printf 'No\n'
+	fi
+}
+
+# Среда по сырому дампу A0h: оптика — если есть DOM (бит 6 байта 92);
+# иначе DAC/медь — по коду разъёма (0x21 Copper pigtail, 0x22 RJ45) или
+# битам медных/кабельных типов (Infiniband 1X Copper, Active/Passive Cable).
+eeprom_media() {
+	local connector_code tr_infiniband tr_cable
+
+	if [ "$(eeprom_optical_diagnostics "$1")" = 'Yes' ]; then
+		printf 'optical\n'
+		return
+	fi
+	connector_code=$(read_eeprom_byte_dec "$1" 2)
+	case "$connector_code" in
+		33|34)
+			printf 'dac\n'
+			return
+			;;
+	esac
+	tr_infiniband=$(read_eeprom_byte_dec "$1" 3)
+	if [ -n "$tr_infiniband" ] && [ $((tr_infiniband & 3)) -ne 0 ]; then
+		printf 'dac\n'
+		return
+	fi
+	tr_cable=$(read_eeprom_byte_dec "$1" 8)
+	if [ -n "$tr_cable" ] && [ $((tr_cable & 12)) -ne 0 ]; then
+		printf 'dac\n'
+		return
+	fi
+	printf 'unknown\n'
+}
+
+# Значение группы диагностики из сырого дампа A0h+A2h (смещения 352..361 —
+# это байты 96..104 страницы A2h): температура (°C, знаковое 16 бит /256),
+# напряжение (В, /10000), ток смещения (мА, /500), мощности TX/RX (dBm из
+# 16-битного значения в 0.1 мкВт: raw/10000 = мВт).
+eeprom_measurement_text() {
+	local raw
+
+	case "$2" in
+		temperature) raw=$(read_eeprom_word_dec "$1" 352) || return 0 ;;
+		voltage) raw=$(read_eeprom_word_dec "$1" 354) || return 0 ;;
+		bias_current) raw=$(read_eeprom_word_dec "$1" 356) || return 0 ;;
+		tx_power) raw=$(read_eeprom_word_dec "$1" 358) || return 0 ;;
+		rx_power) raw=$(read_eeprom_word_dec "$1" 360) || return 0 ;;
+	esac
+	[ -n "$raw" ] || return 0
+
+	case "$2" in
+		temperature)
+			awk -v value="$raw" 'BEGIN {
+				if (value >= 32768)
+					value -= 65536
+				printf "%.2f\n", value / 256
+			}'
+			;;
+		voltage)
+			awk -v value="$raw" 'BEGIN { printf "%.4f\n", value / 10000 }'
+			;;
+		bias_current)
+			awk -v value="$raw" 'BEGIN { printf "%.3f\n", value / 500 }'
+			;;
+		tx_power|rx_power)
+			awk -v value="$raw" 'BEGIN {
+				if (value <= 0)
+					exit
+				printf "%.2f\n", 10 * log(value / 10000) / log(10)
+			}'
+			;;
+	esac
 }
 
 format_signed_temperature() {
@@ -611,7 +710,7 @@ get_speed() {
 	local iface="$1"
 	local link_dump speed
 
-	link_dump="$($ETHTOOL_BIN "$iface" 2>/dev/null)"
+	link_dump="$($ETHTOOL_BIN -- "$iface" 2>/dev/null)"
 	speed="$(read_field "$link_dump" 'Speed')"
 
 	if [ -z "$speed" ] && [ -r "/sys/class/net/$iface/speed" ]; then
@@ -704,7 +803,7 @@ json_add_extended_status() {
 	local dom_dump="$1"
 	local stats_dump="$2"
 	local connector transceiver_type length length_type vendor_oui date_code_raw date_code
-	local optical_diagnostics flags_implemented media health dom_supported
+	local optical_diagnostics flags_implemented media health dom_supported is_eeprom=0
 	local group value_raw value_text precision unit margin margin_unit margin_precision margin_side
 	local state threshold_high_alarm threshold_low_alarm threshold_high_warning threshold_low_warning
 	local flag_high_alarm flag_low_alarm flag_high_warning flag_low_warning
@@ -712,25 +811,37 @@ json_add_extended_status() {
 	local rx_overflow='-' tx_skip='-' tx_collisions='-' tx_bytes='-' tx_packets='-'
 	local rx_bytes='-' rx_packets='-' errors_present=0 errors_total=0 errors_health counter
 
+	is_eeprom=0
+	if is_eeprom_dump "$dom_dump"; then
+		is_eeprom=1
+	fi
+
 	connector="$(read_field "$dom_dump" 'Connector')"
 	transceiver_type="$(read_field "$dom_dump" 'Transceiver type')"
 	vendor_oui="$(read_field "$dom_dump" 'Vendor OUI')"
-	date_code_raw="$(read_field "$dom_dump" 'Date code')"
-	optical_diagnostics="$(read_field "$dom_dump" 'Optical diagnostics support')"
+	if [ "$is_eeprom" = 1 ]; then
+		# Сырой дамп A0+A2h: дата выпуска (A0h, байты 84..89), признак DOM
+		# (A0h, байт 92 бит 6) и среда декодируются из байтов.
+		date_code_raw="$(read_eeprom_text "$dom_dump" 84 6)"
+		optical_diagnostics="$(eeprom_optical_diagnostics "$dom_dump")"
+		media="$(eeprom_media "$dom_dump")"
+	else
+		date_code_raw="$(read_field "$dom_dump" 'Date code')"
+		optical_diagnostics="$(read_field "$dom_dump" 'Optical diagnostics support')"
+		# Классификация среды: оптика по поддержке диагностики, DAC — по меди.
+		if [ "$optical_diagnostics" = 'Yes' ]; then
+			media='optical'
+		elif printf '%s %s\n' "$connector" "$transceiver_type" | grep -Eiq 'Copper|Passive Cable'; then
+			media='dac'
+		else
+			media='unknown'
+		fi
+	fi
 	date_code="$(normalize_date_code "$date_code_raw")"
 
 	flags_implemented=0
 	if [ "$(read_field "$dom_dump" 'Alarm/warning flags implemented')" = 'Yes' ]; then
 		flags_implemented=1
-	fi
-
-	# Классификация среды: оптика по поддержке диагностики, DAC — по меди.
-	if [ "$optical_diagnostics" = 'Yes' ]; then
-		media='optical'
-	elif printf '%s %s\n' "$connector" "$transceiver_type" | grep -Eiq 'Copper|Passive Cable'; then
-		media='dac'
-	else
-		media='unknown'
 	fi
 
 	read -r length length_type <<EOF
@@ -780,13 +891,19 @@ EOF
 
 	json_add_object diagnostics
 	for group in temperature voltage bias_current tx_power rx_power; do
-		value_raw="$(group_value "$dom_dump" "$group")"
 		precision="$(group_precision "$group")"
 		unit="$(group_unit "$group")"
 		margin_unit="$(group_margin_unit "$group")"
 		margin_precision="$(group_margin_precision "$group")"
 		margin_side="$(group_margin_side "$group")"
-		value_text="$(measurement_text "$value_raw" "$group" "$precision")"
+		value_raw=''
+		if [ "$is_eeprom" = 1 ] && [ "$optical_diagnostics" = 'Yes' ]; then
+			# Сырой дамп с DOM: значения из байтов A2h; пороги/флаги недоступны.
+			value_text="$(eeprom_measurement_text "$dom_dump" "$group")"
+		else
+			value_raw="$(group_value "$dom_dump" "$group")"
+			value_text="$(measurement_text "$value_raw" "$group" "$precision")"
+		fi
 
 		read -r threshold_high_alarm threshold_low_alarm threshold_high_warning threshold_low_warning <<EOF
 $(group_thresholds "$dom_dump" "$group")
@@ -851,11 +968,10 @@ EOF
 	fi
 
 	if [ -z "$health" ]; then
-		if [ "$flags_implemented" = 1 ]; then
-			health='ok'
-		else
-			health='unknown'
-		fi
+		# При flags_implemented=1 цикл по пяти группам всегда выставляет state
+		# (alarm/warning/ok), поэтому пустой health — только вариант без флагов
+		# и без порогов; для отображения это «нет данных».
+		health='unknown'
 	fi
 
 	json_add_string health "$health"
@@ -968,7 +1084,7 @@ auto_detect_interface() {
 	local iface dom_dump
 
 	for iface in $(list_probe_interfaces); do
-		dom_dump="$($ETHTOOL_BIN -m "$iface" 2>/dev/null)"
+		dom_dump="$($ETHTOOL_BIN -m -- "$iface" 2>/dev/null)"
 		if is_dom_capable_dump "$dom_dump"; then
 			printf '%s\n' "$iface"
 			return 0
@@ -992,7 +1108,7 @@ list_sfp_interfaces() {
 	[ -x "$ETHTOOL_BIN" ] || return 0
 
 	for iface in $(list_probe_interfaces); do
-		dom_dump="$($ETHTOOL_BIN -m "$iface" 2>/dev/null)"
+		dom_dump="$($ETHTOOL_BIN -m -- "$iface" 2>/dev/null)"
 		is_dom_capable_dump "$dom_dump" || continue
 		echo "$iface"
 	done
@@ -1057,10 +1173,10 @@ build_status_json() {
 		return 0
 	fi
 
-	dom_dump="$($ETHTOOL_BIN -m "$interface" 2>/dev/null)"
-	link_dump="$($ETHTOOL_BIN "$interface" 2>/dev/null)"
+	dom_dump="$($ETHTOOL_BIN -m -- "$interface" 2>/dev/null)"
+	link_dump="$($ETHTOOL_BIN -- "$interface" 2>/dev/null)"
 	speed="$(get_speed "$interface")"
-	stats_dump="$($ETHTOOL_BIN -S "$interface" 2>/dev/null)"
+	stats_dump="$($ETHTOOL_BIN -S -- "$interface" 2>/dev/null)"
 
 	if ! is_dom_capable_dump "$dom_dump"; then
 		json_add_unsupported_status "$interface" "$speed" 'SFP DOM data is not available on the selected interface.'
@@ -1095,7 +1211,7 @@ get_status() {
 
 build_statuses_json() {
 	local requested_interface="$1"
-	local interface auto_detected dom_dump link_dump speed stats_dump has_modules
+	local interface auto_detected dom_dump link_dump speed stats_dump has_modules explicit_interface
 
 	interface="$requested_interface"
 	auto_detected=0
@@ -1104,6 +1220,7 @@ build_statuses_json() {
 	if [ -n "$interface" ] && ! is_valid_interface "$interface"; then
 		interface=''
 	fi
+	explicit_interface="$interface"
 
 	json_init
 	json_add_interfaces
@@ -1123,10 +1240,10 @@ build_statuses_json() {
 	json_add_array modules
 
 	if [ -n "$interface" ]; then
-		dom_dump="$($ETHTOOL_BIN -m "$interface" 2>/dev/null)"
-		link_dump="$($ETHTOOL_BIN "$interface" 2>/dev/null)"
+		dom_dump="$($ETHTOOL_BIN -m -- "$interface" 2>/dev/null)"
+		link_dump="$($ETHTOOL_BIN -- "$interface" 2>/dev/null)"
 		speed="$(get_speed "$interface")"
-		stats_dump="$($ETHTOOL_BIN -S "$interface" 2>/dev/null)"
+		stats_dump="$($ETHTOOL_BIN -S -- "$interface" 2>/dev/null)"
 
 		json_add_object ''
 		if is_dom_capable_dump "$dom_dump"; then
@@ -1138,14 +1255,14 @@ build_statuses_json() {
 		json_close_object
 	else
 		for interface in $(list_probe_interfaces); do
-			dom_dump="$($ETHTOOL_BIN -m "$interface" 2>/dev/null)"
+			dom_dump="$($ETHTOOL_BIN -m -- "$interface" 2>/dev/null)"
 			if ! is_dom_capable_dump "$dom_dump"; then
 				continue
 			fi
 
-			link_dump="$($ETHTOOL_BIN "$interface" 2>/dev/null)"
+			link_dump="$($ETHTOOL_BIN -- "$interface" 2>/dev/null)"
 			speed="$(get_speed "$interface")"
-			stats_dump="$($ETHTOOL_BIN -S "$interface" 2>/dev/null)"
+			stats_dump="$($ETHTOOL_BIN -S -- "$interface" 2>/dev/null)"
 
 			json_add_object ''
 			json_add_supported_status "$interface" 1 "$dom_dump" "$link_dump" "$speed" "$stats_dump"
@@ -1159,8 +1276,12 @@ build_statuses_json() {
 	json_add_boolean supported "$has_modules"
 	json_add_boolean auto_detected "$auto_detected"
 
-	if [ "$has_modules" != "1" ] && [ -z "$requested_interface" ]; then
-		json_add_string error 'No SFP DOM capable interface was detected.'
+	if [ "$has_modules" != "1" ]; then
+		if [ -n "$explicit_interface" ]; then
+			json_add_string error 'SFP DOM data is not available on the selected interface.'
+		else
+			json_add_string error 'No SFP DOM capable interface was detected.'
+		fi
 	fi
 
 	json_dump

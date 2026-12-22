@@ -13,9 +13,11 @@
 #
 #   загрузка 1: 'production' не доходит до конца карты -> чиним backup GPT,
 #               растим раздел -> перезагрузка
-#   загрузка 2: fitblk уже показывает большой fitrw -> resize.f2fs (offline)
-#               на весь размер
-#   позже     : делать нечего
+#   загрузка 2+: 'production' уже занимает конец карты -> монтируем/размонтируем
+#               fitrw (replay журнала) и вызываем resize.f2fs; если ФС уже на
+#               весь раздел, resize.f2fs — быстрый no-op. Ветка 2 дешёвая и
+#               выполняется на каждой загрузке; отдельного признака «уже
+#               расширено» нет.
 #
 # ЗАЩИТНЫЕ ГЕЙТЫ (должны выполняться ВСЕ, иначе тихий no-op):
 #   гейт 1: загрузились именно с *подтверждённой SD-карты* (fail-closed
@@ -87,27 +89,44 @@ expand_fit_rootfs() {
 	if [ $((dsz - pend)) -gt 8192 ]; then
 		echo "preinit: expanding ${disk} production (p${pnum}) to fill SD card" > /dev/console
 		# после dd backup GPT стоит в конце образа; сначала переносим его в
-		# реальный конец карты ("OK" = взять primary, "Fix" = занять всё место)
-		printf 'OK\nFix\n' | parted ---pretend-input-tty "$disk" print > /dev/console 2>&1
-		parted -s -- "$disk" resizepart "$pnum" 100% > /dev/console 2>&1 && {
+		# реальный конец карты (parted спрашивает Fix/Ignore? — отвечаем Fix),
+		# затем растягиваем раздел на 100% диска
+		if ! printf 'Fix\n' | parted ---pretend-input-tty "$disk" print > /dev/console 2>&1; then
+			echo "preinit: failed to move backup GPT to end of ${disk}" > /dev/console
+			return 0
+		fi
+		if parted -s -- "$disk" resizepart "$pnum" 100% > /dev/console 2>&1; then
 			sync; sleep 1
 			echo "preinit: production grown -> rebooting to re-probe fitblk" > /dev/console
 			reboot -f
-		}
+		else
+			echo "preinit: failed to grow production (p${pnum}) on ${disk}" > /dev/console
+		fi
 		return 0
 	fi
 
 	# --- 2) production уже на весь размер: растим f2fs на весь блочный уст. -
 	# Здесь fitrw offline. Один раз монтируем/размонтируем, чтобы проиграть
 	# журнал f2fs, затем расширяем. resize.f2fs — быстрый no-op, если fs уже
-	# занимает весь раздел.
+	# занимает весь раздел. Если mount/umount не удался (например, на свежем
+	# образе rootfs_data ещё не отформатирован), resize.f2fs не запускаем.
 	local m=/tmp/.fitrw-chk
-	mkdir -p "$m"
-	if mount -t f2fs /dev/fitrw "$m" 2>/dev/null; then
-		umount "$m" 2>/dev/null
+	mkdir -p "$m" || return 0
+	if ! mount -t f2fs /dev/fitrw "$m" 2>/dev/null; then
+		echo "preinit: failed to mount /dev/fitrw, skipping f2fs resize" > /dev/console
+		rmdir "$m" 2>/dev/null
+		return 0
 	fi
-	echo "preinit: growing fitrw f2fs to fill overlay" > /dev/console
-	resize.f2fs /dev/fitrw > /dev/console 2>&1
+	if ! umount "$m" 2>/dev/null; then
+		echo "preinit: failed to unmount /dev/fitrw, skipping f2fs resize" > /dev/console
+		rmdir "$m" 2>/dev/null
+		return 0
+	fi
+	if resize.f2fs /dev/fitrw > /dev/console 2>&1; then
+		echo "preinit: fitrw f2fs resized to fill overlay" > /dev/console
+	else
+		echo "preinit: resize.f2fs failed, overlay left as is" > /dev/console
+	fi
 	rmdir "$m" 2>/dev/null
 }
 

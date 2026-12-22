@@ -1,3 +1,10 @@
+Subject: arm64: dts: mediatek: add BPI-R4 NVMe rootdisk overlay
+
+Adds mt7988a-bananapi-bpi-r4-nvme.dtso: an overlay for bootconf_extra
+that sets /chosen rootdisk-nvme = <&pcie3> so fitblk recognizes the NVMe
+boot device.
+Источник: собственный патч проекта bpi-r4-deploy (не из апстрима).
+
 --- /dev/null
 +++ b/arch/arm64/boot/dts/mediatek/mt7988a-bananapi-bpi-r4-nvme.dtso
 @@ -0,0 +1,10 @@

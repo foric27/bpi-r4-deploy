@@ -145,14 +145,15 @@ function describeLength(status) {
 function describeModuleType(status) {
 	const media = status?.media;
 	const transceiver = String(status?.transceiver_type || '').toLowerCase();
+	const lengthType = String(status?.length_type || '').trim().toLowerCase();
 	const parts = [];
 
 	if (media === 'optical') {
 		parts.push(_('Optical'));
 
-		if (transceiver.indexOf('single mode') >= 0)
+		if (transceiver.indexOf('single mode') >= 0 || lengthType === 'smf')
 			parts.push(_('single-mode'));
-		else if (transceiver.indexOf('multi mode') >= 0 || transceiver.indexOf('multimode') >= 0)
+		else if (transceiver.indexOf('multi mode') >= 0 || transceiver.indexOf('multimode') >= 0 || /^om[1-5]$/.test(lengthType))
 			parts.push(_('multimode'));
 	}
 	else if (media === 'dac') {
@@ -218,6 +219,12 @@ function measurementText(status, key) {
 
 	if (text !== '')
 		return text;
+
+	// Сырой EEPROM-дамп старого формата: верхнеуровневые поля уже содержат
+	// декодированное значение с единицей — показываем его до проверки DOM.
+	const topLevel = status?.dom_supported === false ? null : status?.[key];
+	if (topLevel != null && String(topLevel).trim() !== '')
+		return String(topLevel).trim();
 
 	if (status?.dom_supported === false && (key === 'rx_power' || key === 'tx_power'))
 		return _('DOM is not supported (passive DAC)');
@@ -411,11 +418,23 @@ function normalizeModules(modules) {
 	});
 }
 
+function unavailableError(status) {
+	if (status?.error)
+		return _(status.error);
+
+	// При явном интерфейсе без DOM бэкенд кладёт ошибку в modules[0].error.
+	const modules = Array.isArray(status?.modules) ? status.modules : [];
+	if (modules[0]?.error)
+		return _(modules[0].error);
+
+	return _('Unavailable');
+}
+
 function renderUnavailable(status) {
 	// Текст ошибки приходит от бэкенда по-английски; переводим его через тот же
 	// каталог (если перевода нет, _() вернёт исходную строку).
 	const fields = [
-		{ label: _('Status'), render: function() { return valueOrDash(status?.error ? _(status.error) : _('Unavailable')); } }
+		{ label: _('Status'), render: function() { return valueOrDash(unavailableError(status)); } }
 	];
 	const interfaces = Array.isArray(status?.interfaces) ? status.interfaces : [];
 

@@ -22,6 +22,11 @@ board_tree() {
 		echo "CONFIG_LED_TRIGGER_PHY=y" >>target/linux/mediatek/filogic/config-6.12
 
 	# Makefile TF-A с поддержкой BPI-R4 (BL2 для eMMC/SD/NAND).
+	# Это Makefile из закреплённого OpenWrt (PKG_SOURCE 2025-07-11, 78a0dfd…),
+	# а не из MTK-фида (2026-01-23, e06f258…): в версии MTK-фида другая
+	# редакция TF-A и нет целей *-comb-4bg (DDR4_4BG_MODE), нужных для
+	# 8-ГБ BL2. Переход на Makefile MTK-фида потребует отдельной полной
+	# сборки и проверки загрузки/тренировки DRAM 8 ГБ на плате (F-82).
 	copy_file_p "$b/arm-trusted-firmware-mediatek-Makefile" \
 		package/boot/arm-trusted-firmware-mediatek/Makefile
 

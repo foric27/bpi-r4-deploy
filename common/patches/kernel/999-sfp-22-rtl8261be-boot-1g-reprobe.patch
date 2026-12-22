@@ -1,3 +1,11 @@
+Subject: net: sfp: re-probe RTL8261BE OEM SFP-10G-T modules on boot at 1G
+
+RTL8261BE-based OEM SFP-10G-T modules advertise 10GBASE-T at power-on and
+switch to 1000BASE-X only after locking a 1G link partner (or back after a
+cable change); for modules flagged reprobe_no_link, re-read the module when
+the host link stays down so the host picks the current advertisement.
+Источник: собственный патч проекта bpi-r4-deploy (не из апстрима).
+
 --- a/drivers/net/phy/sfp.c
 +++ b/drivers/net/phy/sfp.c
 @@ -207,6 +207,20 @@

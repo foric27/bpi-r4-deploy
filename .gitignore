@@ -5,6 +5,8 @@
 /mtk-openwrt-feeds/
 /artifacts/
 /logs/
+/rel-4gb/
+/rel-8gb/
 
 # Рабочие документы ИИ-агентов: остаются локально, в публичный репозиторий не входят
 /AGENTS.md
@@ -14,6 +16,7 @@
 # Рабочие каталоги ИИ-инструментов и агентов
 /.agent/
 /.agent-teams/
+/.tmp/
 .claude/
 .cursor/
 .aider*
@@ -30,3 +33,5 @@
 *.orig
 *.rej
 *.log
+*.key
+*.pem

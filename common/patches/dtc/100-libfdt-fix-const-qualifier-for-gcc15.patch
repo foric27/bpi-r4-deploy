@@ -1,3 +1,5 @@
+Subject: dtc: libfdt: fix const qualifier for GCC 15 in fdt_overlay.c
+
 dtc 1.7.2 (host-пакет package/utils/dtc) не собирается системным gcc 15:
 memchr() возвращает const void*, поэтому в libfdt/fdt_overlay.c указатель
 sep должен быть const char*, а не char* — gcc 15 сделал для такого
@@ -5,6 +7,7 @@ sep должен быть const char*, а не char* — gcc 15 сделал д�
 и предупреждение становится ошибкой (явный cast тоже ловится -Wcast-qual).
 Тип sep меняем на const char* (в апстриме dtc исправлено так же); на gcc 11
 в CI патч безвреден.
+Источник: собственный патч проекта bpi-r4-deploy.
 --- a/libfdt/fdt_overlay.c
 +++ b/libfdt/fdt_overlay.c
 @@ -409,7 +409,8 @@

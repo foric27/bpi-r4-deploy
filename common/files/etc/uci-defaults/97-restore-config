@@ -22,35 +22,62 @@
 #
 # Почему монтируем сами: /etc/init.d/fstab имеет START=11, а uci-defaults
 # выполняются на этапе boot (START=10), то есть /data в этот момент ещё не
-# смонтирован. Монтируем раздел по метке во временный каталог и снимаем его
-# после работы. Утилит mountpoint/findmnt в образе нет — только blkid и mount.
+# смонтирован. Если /data уже смонтирован (проверяем по /proc/mounts), работаем
+# с ним напрямую; иначе монтируем раздел по метке во временный каталог и после
+# работы размонтируем и удаляем его (rmdir). Утилит mountpoint/findmnt в образе
+# нет — только blkid, mount и /proc/mounts.
 
 TMP_MNT=""
 MARKER=/data/.restore-requested
 ARCHIVE=/data/etc-backup.tgz
+RESULT=0
 
-if [ ! -f "$MARKER" ]; then
+cleanup_mount() {
+	if [ -n "$TMP_MNT" ]; then
+		umount "$TMP_MNT" 2>/dev/null ||
+			logger -t restore-config "failed to unmount $TMP_MNT"
+		rmdir "$TMP_MNT" 2>/dev/null
+	fi
+}
+
+if ! grep -q ' /data ' /proc/mounts; then
 	DEV="$(blkid -L data 2>/dev/null)"
-	[ -n "$DEV" ] || exit 0
+	if [ -z "$DEV" ]; then
+		exit 0
+	fi
 	TMP_MNT=/mnt/.restore-data
-	mkdir -p "$TMP_MNT"
-	mount "$DEV" "$TMP_MNT" 2>/dev/null || exit 0
+	if ! mkdir -p "$TMP_MNT"; then
+		logger -t restore-config "failed to create $TMP_MNT; retrying on next boot"
+		exit 1
+	fi
+	if ! mount "$DEV" "$TMP_MNT" 2>/dev/null; then
+		logger -t restore-config "failed to mount $DEV at $TMP_MNT; retrying on next boot"
+		rmdir "$TMP_MNT" 2>/dev/null
+		exit 1
+	fi
 	MARKER="$TMP_MNT/.restore-requested"
 	ARCHIVE="$TMP_MNT/etc-backup.tgz"
 fi
 
-if [ ! -f "$MARKER" ] || [ ! -f "$ARCHIVE" ]; then
-	[ -n "$TMP_MNT" ] && umount "$TMP_MNT" 2>/dev/null
+if [ ! -f "$MARKER" ]; then
+	cleanup_mount
 	exit 0
 fi
 
-logger -t restore-config "восстановление настроек из раздела data"
-if tar xzf "$ARCHIVE" -C / 2>/dev/null; then
-	rm -f "$ARCHIVE" "$MARKER"
-	logger -t restore-config "настройки восстановлены, архив и маркер удалены"
-else
-	logger -t restore-config "ошибка распаковки — архив оставлен"
+if [ ! -f "$ARCHIVE" ]; then
+	logger -t restore-config "restore marker found but archive $ARCHIVE is missing; marker kept"
+	cleanup_mount
+	exit 1
 fi
 
-[ -n "$TMP_MNT" ] && umount "$TMP_MNT" 2>/dev/null
-exit 0
+logger -t restore-config "restoring settings from data partition"
+if tar xzf "$ARCHIVE" -C / 2>/dev/null; then
+	rm -f "$ARCHIVE" "$MARKER"
+	logger -t restore-config "settings restored; archive and marker removed"
+else
+	logger -t restore-config "failed to extract archive; archive and marker kept"
+	RESULT=1
+fi
+
+cleanup_mount
+exit "$RESULT"

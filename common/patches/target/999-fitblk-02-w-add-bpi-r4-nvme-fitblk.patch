@@ -1,3 +1,11 @@
+Subject: block: fitblk: match NVMe partitions by parent chain and probe all matches
+
+For NVMe boot chosen/rootdisk points at the PCIe controller (&pcie3), not at
+the block device: match partitions by walking the parent chain (the OF node
+lives on the PCIe platform device) and probe all matching partitions until a
+valid FIT image is found (e.g. nvme0n1p2).
+Источник: собственный патч проекта bpi-r4-deploy (не из апстрима).
+
 --- a/drivers/block/fitblk.c
 +++ b/drivers/block/fitblk.c
 @@ -613,37 +613,79 @@
@@ -60,7 +68,7 @@
 -	if (!dev)
 -		return -EPROBE_DEFER;
 +	/*
-+	 * Iterate over all matching block devices � we need to find the one
++	 * Iterate over all matching block devices - we need to find the one
 +	 * that actually contains a valid FIT image. For NVMe, the FIT image
 +	 * is on a specific partition (e.g. nvme0n1p2), not the first one.
 +	 */
@@ -117,10 +125,3 @@
  
  	if (platform_driver_register(&fitblk_driver))
  		return -ENODEV;
-@@ -669,4 +717,4 @@
- 
- 	return 0;
- }
--device_initcall(fitblk_init);
-+device_initcall(fitblk_init);
-\ No newline at end of file

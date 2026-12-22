@@ -36,8 +36,8 @@
 # Ревизии upstream — в pins.conf.
 set -euo pipefail
 
-usage() {
-	cat >&2 <<'EOF'
+usage_text() {
+	cat <<'EOF'
 usage: ./build.sh bpi-r4 wired [--inc]
 
   --inc  инкрементальная сборка: ./openwrt и ./mtk-openwrt-feeds не
@@ -46,20 +46,39 @@ usage: ./build.sh bpi-r4 wired [--inc]
          filetime-кэш openwrt/.ab/keep (make пересобирает только изменившееся).
          Без флага — полный сброс: reset --hard + clean -dffx.
 EOF
-	exit 1
 }
 
-BOARD=${1:-}
-VARIANT=${2:-}
+usage() {
+	local rc=${1:-1}
+	if [ "$rc" -eq 0 ]; then
+		usage_text
+	else
+		usage_text >&2
+	fi
+	exit "$rc"
+}
 
-INC=0
-for arg in "${@:3}"; do
+# -h|--help обрабатывается в любом месте аргументов до проверки платы.
+for arg in "$@"; do
 	case $arg in
-		--inc) INC=1 ;;
-		-h|--help) usage ;;
-		*) echo "неизвестный аргумент: $arg" >&2; usage ;;
+		-h|--help) usage 0 ;;
 	esac
 done
+
+BOARD=
+VARIANT=
+INC=0
+positional=()
+for arg in "$@"; do
+	case $arg in
+		--inc) INC=1 ;;
+		-*) echo "неизвестный аргумент: $arg" >&2; usage ;;
+		*) positional+=("$arg") ;;
+	esac
+done
+[ "${#positional[@]}" -eq 2 ] || usage
+BOARD=${positional[0]}
+VARIANT=${positional[1]}
 
 [ -f "boards/$BOARD/board.sh" ] || usage
 [ -f "boards/$BOARD/configs/$VARIANT.config" ] || usage
@@ -213,17 +232,24 @@ main() {
 	date +%s >version.date
 
 
+	./scripts/feeds update -a
+	feeds_install_maybe
+
 	# Гигиена staging: часть пакетов при пересборке накапливает мусор в build_dir,
 	# и он попадает в образ. ca-certificates дописывает дубли *_2.crt, *_3.crt
 	# (в чистой сборке 121 сертификат, после нескольких --inc — 239), pciutils
 	# оставляет устаревший dev-симлинк libpci.so. Чистим их перед каждой сборкой:
 	# пакеты маленькие, пересборка занимает секунды. pciutils лежит в фиде,
-	# поэтому путь идёт через package/feeds/packages/.
-	make package/system/ca-certificates/clean \
-		package/feeds/packages/pciutils/clean >/dev/null 2>&1 || true
-
-	./scripts/feeds update -a
-	feeds_install_maybe
+	# поэтому путь идёт через package/feeds/packages/ и чистить его нужно уже
+	# после установки фидов; отсутствие каталога не скрываем молча.
+	for pkg in package/system/ca-certificates package/feeds/packages/pciutils; do
+		if [ ! -d "$pkg" ]; then
+			echo "==> гигиена staging: $pkg отсутствует — clean пропущен" >&2
+			continue
+		fi
+		echo "==> гигиена staging: make $pkg/clean"
+		make "$pkg/clean"
+	done
 
 	add_after_feeds
 
@@ -232,8 +258,6 @@ main() {
 	# ядро получает «NEW»-символы и падает на syncconfig
 	# («NVMe multipath support (NVME_MULTIPATH) [N/y/?] (NEW)»). Выигрыш ~1 мин
 	# не стоит риска, поэтому defconfig выполняется как раньше.
-	cfg_fp=$(config_input_fingerprint "$REPO/boards/$BOARD/configs/$VARIANT.config")
-	cfg_marker="$INCR_STATE/config.applied"
 	\cp "$REPO/boards/$BOARD/configs/$VARIANT.config" .config
 	if ! make defconfig; then
 		echo "==> defconfig упал — инвалидируем маркер фидов и ставим фиды заново"
@@ -263,7 +287,6 @@ main() {
 	fi
 
 	add_config
-	printf '%s\n' "$cfg_fp" >"$cfg_marker"
 	# Аудит: ccache/DEVEL должны попасть в .config, иначе кэш не включится.
 	grep -E '^CONFIG_(DEVEL|CCACHE|CCACHE_DIR)=' .config || true
 	echo "==> ccache до сборки:"

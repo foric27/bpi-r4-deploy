@@ -11,6 +11,12 @@ function yes(value) { return value === true || value === 1 || value === '1'; }
 function modeLabel(mode) { return mode === 'manual' ? _('Manual') : _('Kernel control'); }
 function temperature(value) { var n = number(value); return n == null ? '—' : n.toFixed(1); }
 function percent(value) { var n = number(value); return n == null ? '—' : String(Math.round(n)); }
+function translatedError(error, fallback) {
+ var message = error;
+ if (message && typeof message === 'object') message = message.message || message.error || '';
+ if (typeof message !== 'string' || message === '') return fallback || _('unknown error');
+ return _(message);
+}
 function kernelDetail(status) {
  var parts = [];
  if (status.thermal_policy) parts.push(status.thermal_policy);
@@ -245,7 +251,7 @@ return view.extend({
    owner.applyButton.disabled = false;
    if (result && result.ok === false) {
     owner.applyNote.className = 'lf-apply-note lf-error';
-    owner.applyNote.textContent = _('Apply failed: %s').format(result.error || _('unknown error'));
+    owner.applyNote.textContent = _('Apply failed: %s').format(translatedError(result.error));
     return;
    }
    owner.dirty = false;
@@ -255,7 +261,7 @@ return view.extend({
   }, function(error) {
    owner.applyButton.disabled = false;
    owner.applyNote.className = 'lf-apply-note lf-error';
-   owner.applyNote.textContent = _('Apply failed: %s').format((error && (error.message || error.error)) || _('request failed'));
+   owner.applyNote.textContent = _('Apply failed: %s').format(translatedError(error, _('request failed')));
   });
  },
  render: function(data) {

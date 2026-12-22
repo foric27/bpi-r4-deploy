@@ -1,3 +1,10 @@
+Subject: u-boot: mt7988_rfb: select rootdisk-nvme when nvme_boot env is set
+
+When the U-Boot env has nvme_boot set (snand env boot_nvme), point
+/chosen rootdisk at &pcie3 (rootdisk-nvme) so fitblk/OpenWrt detect an
+NVMe boot; otherwise fall back to the boot-media strap as before.
+Источник: собственный патч проекта bpi-r4-deploy (не из апстрима).
+
 --- a/board/mediatek/mt7988/mt7988_rfb.c
 +++ b/board/mediatek/mt7988/mt7988_rfb.c
 @@ -53,6 +53,12 @@

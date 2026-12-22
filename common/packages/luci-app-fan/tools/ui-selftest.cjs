@@ -241,7 +241,7 @@ function renderModeGroup() {
   bind(node) { return node; }
  };
  const frame = render.call(context);
- frame.classList.add('lf-mode-group'); /* как в renderWidget() в fan.js */
+ frame.classList.add('lf-mode-group'); /* как .lf-mode-group в buildSettings() в fan.js */
  return frame;
 }
 

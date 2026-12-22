@@ -3,8 +3,10 @@
 #
 # Основа — luci.fan из luci-app-fan (MedyMa/luci-app, Apache-2.0).
 # Изменения для bpi-r4-deploy: getStatus только читает sysfs (через
-# fan-control status) и UCI; apply сохраняет режим/скважность/лимит оборотов и
-# применяет ШИМ только в manual. Режимы smart/turbo и запись trip points удалены.
+# fan-control status) и UCI; обороты берутся с тахометра, а без него
+# оцениваются по pwm_raw и max_rpm; apply сохраняет режим/скважность/лимит
+# оборотов и применяет ШИМ только в manual. Режимы smart/turbo и запись
+# trip points удалены.
 
 JSHN_LIB="${IPKG_INSTROOT}/usr/share/libubox/jshn.sh"
 # shellcheck disable=SC1090
@@ -30,8 +32,14 @@ is_uint() {
 	esac
 }
 
+normalize_uint() {
+	value=$(printf '%s' "$1" | sed 's/^0*//')
+	[ -n "$value" ] || value=0
+	printf '%s\n' "$value"
+}
+
 clamp_uint() {
-	value=$1
+	value=$(normalize_uint "$1")
 	minimum=$2
 	maximum=$3
 
@@ -49,7 +57,7 @@ read_trimmed() {
 read_number() {
 	value=$(read_trimmed "$1") || return 1
 	is_uint "$value" || return 1
-	printf '%s\n' "$value"
+	normalize_uint "$value"
 }
 
 read_mode() {
@@ -67,7 +75,7 @@ read_mode() {
 read_uci_uint() {
 	value=$(uci -q get "luci-fan.@luci-fan[0].$1" 2>/dev/null)
 	is_uint "$value" || return 1
-	printf '%s\n' "$value"
+	normalize_uint "$value"
 }
 
 load_board_profile() {
@@ -407,9 +415,9 @@ case "$1" in
 		json_add_object getStatus
 		json_close_object
 		json_add_object apply
-		json_add_string mode mode
-		json_add_string pwm pwm
-		json_add_string max_rpm max_rpm
+		json_add_string mode string
+		json_add_string pwm int
+		json_add_string max_rpm int
 		json_close_object
 		json_dump
 		json_cleanup

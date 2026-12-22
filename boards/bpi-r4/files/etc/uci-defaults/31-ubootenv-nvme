@@ -1,0 +1,88 @@
+#!/bin/sh
+# 31-ubootenv-nvme: настраивает uboot-envtools при загрузке BPI-R4 с NVMe (F-29).
+#
+# В uboot-envtools (mediatek_filogic → /etc/uci-defaults/30_uboot-envtools)
+# для bananapi,bpi-r4 ветки nvme в case "$CI_METHOD" нет, поэтому на NVMe
+# /etc/fw_env.config не создаётся и fw_printenv/fw_setenv не работают.
+# Окружение U-Boot на BPI-R4 лежит в UBI-томах ubootenv/ubootenv2 на SPI-NAND
+# (mtd "spi0.0"); при загрузке с NVMe UBI не присоединена, поэтому делаем
+# только ubiattach (без ubiformat — NAND не стираем). Любая неудача — тихий
+# выход 0, чтобы ничего не сломать.
+
+[ -e /etc/fw_env.config ] && exit 0
+[ -r /lib/upgrade/fit.sh ] || exit 0
+[ -r /lib/functions.sh ] || exit 0
+[ -r /lib/uboot-envtools.sh ] || exit 0
+
+# Только NVMe: export_fitblk_bootdev выставляет CI_METHOD=nvme по rootdisk.
+. /lib/upgrade/fit.sh
+export_fitblk_bootdev >/dev/null 2>&1
+[ "$CI_METHOD" = "nvme" ] || exit 0
+
+. /lib/functions.sh
+
+# Индекс MTD всего SPI-NAND (имя "spi0.0"); запасной путь — mtd с type=nand.
+mtd_idx="$(find_mtd_index spi0.0 2>/dev/null)"
+if [ -z "$mtd_idx" ]; then
+	for t in /sys/class/mtd/mtd*/type; do
+		[ -e "$t" ] || continue
+		[ "$(cat "$t" 2>/dev/null)" = "nand" ] || continue
+		mtd_idx="${t#/sys/class/mtd/mtd}"
+		mtd_idx="${mtd_idx%/type}"
+		break
+	done
+fi
+[ -n "$mtd_idx" ] || exit 0
+command -v ubiattach >/dev/null 2>&1 || exit 0
+
+ubi_dev=""
+for d in /sys/class/ubi/ubi*; do
+	[ -e "$d/mtd_num" ] || continue
+	[ "$(cat "$d/mtd_num" 2>/dev/null)" = "$mtd_idx" ] || continue
+	ubi_dev="${d##*/}"
+	break
+done
+
+if [ -z "$ubi_dev" ]; then
+	# Только ubiattach; ubiformat здесь недопустим (сотрёт NAND).
+	ubiattach -m "$mtd_idx" >/dev/null 2>&1 || exit 0
+	for d in /sys/class/ubi/ubi*; do
+		[ -e "$d/mtd_num" ] || continue
+		[ "$(cat "$d/mtd_num" 2>/dev/null)" = "$mtd_idx" ] || continue
+		ubi_dev="${d##*/}"
+		break
+	done
+	[ -n "$ubi_dev" ] || exit 0
+fi
+
+# Устройства томов ubootenv/ubootenv2 (узлы создаёт devtmpfs).
+ubi_vol_dev() {
+	for v in /sys/class/ubi/"$ubi_dev"_*; do
+		[ -e "$v/name" ] || continue
+		[ "$(cat "$v/name" 2>/dev/null)" = "$1" ] || continue
+		[ -e "/dev/${v##*/}" ] || return 1
+		echo "/dev/${v##*/}"
+		return 0
+	done
+	return 1
+}
+
+env1="$(ubi_vol_dev ubootenv)" || exit 0
+env2="$(ubi_vol_dev ubootenv2)" || exit 0
+
+. /lib/uboot-envtools.sh
+[ -e /etc/config/ubootenv ] || touch /etc/config/ubootenv
+
+# Секции ubootenv, как в ubootenv_add_ubi_default (0x0 0x1f000 0x1f000 1).
+if ! uci -q show ubootenv 2>/dev/null | grep -q '@ubootenv'; then
+	ubootenv_add_uci_config "$env1" "0x0" "0x1f000" "0x1f000" "1"
+	ubootenv_add_uci_config "$env2" "0x0" "0x1f000" "0x1f000" "1"
+fi
+
+# Генерируем /etc/fw_env.config по секциям (как 30_uboot-envtools).
+touch /etc/fw_env.config
+config_load ubootenv
+config_foreach ubootenv_add_app_config ubootenv
+[ -s /etc/fw_env.config ] || rm -f /etc/fw_env.config
+
+exit 0

@@ -1,10 +1,10 @@
 # Перевод luci-app-fan для bpi-r4-deploy (BPI-R4).
-# Исходные строки — английские msgid в fan.js и menu.d; здесь — русский текст.
+# Исходные строки — английские msgid в fan.js, menu.d и rpcd/luci.fan; здесь — русский текст.
 #
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-fan 0.2.0\n"
-"PO-Revision-Date: 2026-12-13 15:20+0300\n"
+"PO-Revision-Date: 2026-12-19 12:00+0300\n"
 "Last-Translator: bpi-r4-deploy\n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -126,3 +126,27 @@ msgstr "Температура CPU"
 
 msgid "Kernel thermal"
 msgstr "Термоуправление ядра"
+
+msgid "invalid JSON payload"
+msgstr "некорректный JSON-запрос"
+
+msgid "mode must be \"monitor\" or \"manual\""
+msgstr "режим должен быть \"monitor\" или \"manual\""
+
+msgid "pwm must be an integer between 0 and 100"
+msgstr "ШИМ должен быть целым числом от 0 до 100"
+
+msgid "max_rpm must be an integer between 500 and 10000"
+msgstr "max_rpm должен быть целым числом от 500 до 10000"
+
+msgid "failed to update UCI"
+msgstr "не удалось обновить UCI"
+
+msgid "failed to commit UCI"
+msgstr "не удалось сохранить UCI"
+
+msgid "fan-control is not available"
+msgstr "утилита fan-control недоступна"
+
+msgid "failed to apply PWM"
+msgstr "не удалось применить ШИМ"
